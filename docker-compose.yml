@@ -1,0 +1,312 @@
+name: scalable-media-asset-server-v300
+
+x-backend-common: &backend-common
+  build:
+    context: ./backend
+  env_file:
+    - .env
+  restart: unless-stopped
+
+x-api-common: &api-common
+  <<: *backend-common
+  depends_on:
+    app-init:
+      condition: service_completed_successfully
+  healthcheck:
+    test: ["CMD", "curl", "-f", "http://localhost:8000/health/ready"]
+    interval: 10s
+    timeout: 5s
+    retries: 30
+    start_period: 20s
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-media_assets}
+      POSTGRES_USER: ${POSTGRES_USER:-media}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-media}
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-media} -d ${POSTGRES_DB:-media_assets}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - redis_data:/data
+
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minioadmin}
+      MINIO_API_CORS_ALLOW_ORIGIN: "http://localhost:3000,http://127.0.0.1:3000"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    volumes:
+      - minio_data:/data
+
+  minio-init:
+    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin}
+      S3_BUCKET: ${S3_BUCKET:-media-assets}
+      MINIO_INIT_MAX_ATTEMPTS: 60
+    entrypoint: ["/bin/sh", "/usr/local/bin/minio-init.sh"]
+    volumes:
+      - ./infrastructure/minio-init.sh:/usr/local/bin/minio-init.sh:ro
+
+  opensearch:
+    image: opensearchproject/opensearch:2.19.1
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      DISABLE_SECURITY_PLUGIN: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+      bootstrap.memory_lock: "true"
+    ports:
+      - "9200:9200"
+    ulimits:
+      memlock: {soft: -1, hard: -1}
+      nofile: {soft: 65536, hard: 65536}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health?wait_for_status=yellow || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 40
+      start_period: 45s
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+
+  opensearch-dashboards:
+    image: opensearchproject/opensearch-dashboards:2.19.1
+    restart: unless-stopped
+    environment:
+      OPENSEARCH_HOSTS: '["http://opensearch:9200"]'
+      DISABLE_SECURITY_DASHBOARDS_PLUGIN: "true"
+    ports:
+      - "5601:5601"
+    depends_on:
+      opensearch:
+        condition: service_healthy
+
+  app-init:
+    <<: *backend-common
+    restart: "no"
+    command:
+      - /bin/sh
+      - -c
+      - >-
+        python -m app.preflight &&
+        alembic upgrade head &&
+        python -m app.bootstrap
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      opensearch:
+        condition: service_healthy
+
+  backend-1:
+    <<: *api-common
+  backend-2:
+    <<: *api-common
+  backend-3:
+    <<: *api-common
+
+  api-gateway:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "8000:80"
+    volumes:
+      - ./infrastructure/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./infrastructure/api-gateway.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      backend-1: {condition: service_healthy}
+      backend-2: {condition: service_healthy}
+      backend-3: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/gateway-healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  pipeline-dispatcher:
+    <<: *backend-common
+    command: ["python", "-m", "app.dispatcher"]
+    depends_on:
+      app-init: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-c", "from pathlib import Path; assert b'app.dispatcher' in Path('/proc/1/cmdline').read_bytes()"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  worker-media:
+    <<: *backend-common
+    environment:
+      TMPDIR: /var/tmp/media-work
+    command: ["/bin/sh", "-c", "rm -rf /var/tmp/media-work/media-* && exec celery -A app.worker.celery_app worker --loglevel=INFO --queues=media --concurrency=${WORKER_CONCURRENCY:-2} --hostname=media@%h"]
+    volumes:
+      - worker_media_tmp:/var/tmp/media-work
+    depends_on:
+      app-init: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.worker.celery_app inspect ping -d media@$${HOSTNAME} --timeout=5 2>/dev/null | grep -q pong"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  worker-large:
+    <<: *backend-common
+    environment:
+      TMPDIR: /var/tmp/media-work
+    command: ["/bin/sh", "-c", "rm -rf /var/tmp/media-work/media-* && exec celery -A app.worker.celery_app worker --loglevel=INFO --queues=media-large --concurrency=${LARGE_WORKER_CONCURRENCY:-1} --hostname=large@%h"]
+    volumes:
+      - worker_large_tmp:/var/tmp/media-work
+    depends_on:
+      app-init: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.worker.celery_app inspect ping -d large@$${HOSTNAME} --timeout=5 2>/dev/null | grep -q pong"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  frontend:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  prometheus:
+    image: prom/prometheus:v3.4.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infrastructure/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/prometheus-alerts.yml:/etc/prometheus/prometheus-alerts.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    restart: unless-stopped
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./infrastructure/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    depends_on:
+      prometheus:
+        condition: service_started
+
+  grafana:
+    image: grafana/grafana:12.0.1
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    ports:
+      - "3001:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      prometheus:
+        condition: service_started
+
+  zap-baseline:
+    image: ghcr.io/zaproxy/zaproxy:stable
+    profiles: ["security"]
+    depends_on:
+      frontend: {condition: service_healthy}
+    command: ["zap-baseline.py", "-t", "http://frontend", "-r", "zap-baseline.html", "-J", "zap-baseline.json", "-I"]
+    volumes:
+      - ./security/reports:/zap/wrk:rw
+
+  zap-api:
+    image: ghcr.io/zaproxy/zaproxy:stable
+    profiles: ["security"]
+    depends_on:
+      api-gateway: {condition: service_healthy}
+    command: ["zap-api-scan.py", "-t", "http://api-gateway/openapi.json", "-f", "openapi", "-r", "zap-api.html", "-J", "zap-api.json", "-I"]
+    volumes:
+      - ./security/reports:/zap/wrk:rw
+
+  zap-authenticated-api:
+    image: ghcr.io/zaproxy/zaproxy:stable
+    profiles: ["security"]
+    environment:
+      SMAS_ADMIN_EMAIL: ${SMAS_ADMIN_EMAIL:-}
+      SMAS_ADMIN_PASSWORD: ${SMAS_ADMIN_PASSWORD:-}
+    depends_on:
+      api-gateway: {condition: service_healthy}
+    entrypoint: ["/bin/sh", "/zap/wrk/zap-authenticated.sh"]
+    volumes:
+      - ./security:/zap/wrk:rw
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  opensearch_data:
+  prometheus_data:
+  grafana_data:
+  worker_media_tmp:
+  worker_large_tmp:

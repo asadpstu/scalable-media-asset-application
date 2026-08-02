@@ -1,0 +1,93 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media-worker
+  namespace: scalable-media
+spec:
+  replicas: 3
+  selector: {matchLabels: {app: media-worker}}
+  template:
+    metadata: {labels: {app: media-worker}}
+    spec:
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: worker
+          image: ghcr.io/example/scalable-media-asset-server:3.2.0
+          command: ["celery", "-A", "app.worker.celery_app", "worker", "--loglevel=INFO", "--queues=media", "--concurrency=2", "--hostname=media@%h"]
+          env:
+            - {name: TMPDIR, value: /var/tmp/media-work}
+          envFrom:
+            - configMapRef: {name: media-server-config}
+            - secretRef: {name: media-server-secrets}
+          resources:
+            requests: {cpu: "1", memory: 1Gi, ephemeral-storage: 5Gi}
+            limits: {cpu: "4", memory: 4Gi, ephemeral-storage: 20Gi}
+          volumeMounts:
+            - {name: media-work, mountPath: /var/tmp/media-work}
+      volumes:
+        - name: media-work
+          emptyDir: {sizeLimit: 20Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media-worker-large
+  namespace: scalable-media
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: media-worker-large}}
+  template:
+    metadata: {labels: {app: media-worker-large}}
+    spec:
+      terminationGracePeriodSeconds: 600
+      containers:
+        - name: worker
+          image: ghcr.io/example/scalable-media-asset-server:3.2.0
+          command: ["celery", "-A", "app.worker.celery_app", "worker", "--loglevel=INFO", "--queues=media-large", "--concurrency=1", "--hostname=large@%h"]
+          env:
+            - {name: TMPDIR, value: /var/tmp/media-work}
+          envFrom:
+            - configMapRef: {name: media-server-config}
+            - secretRef: {name: media-server-secrets}
+          resources:
+            requests: {cpu: "2", memory: 4Gi, ephemeral-storage: 20Gi}
+            limits: {cpu: "8", memory: 16Gi, ephemeral-storage: 100Gi}
+          volumeMounts:
+            - {name: media-work, mountPath: /var/tmp/media-work}
+      volumes:
+        - name: media-work
+          emptyDir: {sizeLimit: 100Gi}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: media-worker
+  namespace: scalable-media
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: media-worker}
+  minReplicas: 3
+  maxReplicas: 100
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 65}
+
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: media-worker-large
+  namespace: scalable-media
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: media-worker-large}
+  minReplicas: 1
+  maxReplicas: 20
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 600
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}

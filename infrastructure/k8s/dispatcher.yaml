@@ -1,0 +1,42 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media-outbox-dispatcher
+  namespace: scalable-media
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector: {matchLabels: {app: media-outbox-dispatcher}}
+  template:
+    metadata: {labels: {app: media-outbox-dispatcher}}
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: dispatcher
+          image: ghcr.io/example/scalable-media-asset-server:3.2.0
+          command: ["python", "-m", "app.dispatcher"]
+          envFrom:
+            - configMapRef: {name: media-server-config}
+            - secretRef: {name: media-server-secrets}
+          readinessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - "from pathlib import Path; assert b'app.dispatcher' in Path('/proc/1/cmdline').read_bytes()"
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: media-outbox-dispatcher
+  namespace: scalable-media
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: media-outbox-dispatcher}}

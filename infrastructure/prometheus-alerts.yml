@@ -1,0 +1,123 @@
+groups:
+  - name: scalable-media-asset-server
+    rules:
+      - alert: MediaApiUnavailable
+        expr: up{job="media-api"} == 0
+        for: 2m
+        labels: {severity: critical, service: api}
+        annotations:
+          summary: Media API is unavailable
+          description: Prometheus has failed to scrape the backend for two minutes.
+
+      - alert: MediaApiReplicaBudgetLow
+        expr: sum(up{job="media-api"}) < 2
+        for: 2m
+        labels: {severity: critical, service: api}
+        annotations:
+          summary: Fewer than two API replicas are available
+          description: The local redundancy budget is exhausted; production traffic should be drained or scaled immediately.
+
+      - alert: DatabasePoolSaturation
+        expr: >-
+          max(media_server_db_pool_checked_out)
+          / clamp_min(max(media_server_db_pool_capacity), 1)
+          >= 0.85
+        for: 5m
+        labels: {severity: warning, service: database}
+        annotations:
+          summary: API database pool is close to saturation
+          description: Checked-out connections are approaching the configured per-replica pool budget.
+
+      - alert: ObjectStorageDependencyDown
+        expr: min(media_server_dependency_healthy{dependency="object_storage"}) == 0
+        for: 5m
+        labels: {severity: warning, service: object-storage}
+        annotations:
+          summary: Object storage is degraded
+          description: Metadata and lineage remain available, but upload and media delivery capabilities are degraded.
+
+      - alert: MediaApiHighErrorRate
+        expr: >-
+          sum(rate(media_server_http_requests_total{status=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(media_server_http_requests_total[5m])), 0.001)
+          > 0.01
+        for: 5m
+        labels: {severity: critical, service: api}
+        annotations:
+          summary: API 5xx error rate exceeds 1%
+          description: The rolling five-minute server error ratio is above the SLA threshold.
+
+      - alert: MediaApiP95LatencyHigh
+        expr: >-
+          histogram_quantile(0.95,
+            sum by (le) (rate(media_server_http_request_duration_seconds_bucket[5m])))
+          > 0.3
+        for: 10m
+        labels: {severity: warning, service: api}
+        annotations:
+          summary: API p95 latency exceeds 300ms
+          description: Interactive metadata APIs are outside the target latency budget.
+
+      - alert: ObjectStorageErrors
+        expr: >-
+          sum(rate(media_server_storage_operations_total{result="error"}[5m]))
+          /
+          clamp_min(sum(rate(media_server_storage_operations_total[5m])), 0.001)
+          > 0.01
+        for: 5m
+        labels: {severity: critical, service: object-storage}
+        annotations:
+          summary: Object storage error ratio exceeds 1%
+          description: Upload or delivery operations are failing at a sustained rate.
+
+      - alert: SearchBackendErrors
+        expr: sum(rate(media_server_search_operations_total{result="error"}[5m])) > 0.1
+        for: 10m
+        labels: {severity: warning, service: search}
+        annotations:
+          summary: Search backend errors detected
+          description: PostgreSQL fallback should keep basic search available while OpenSearch is investigated.
+
+      - alert: MediaPipelineFailures
+        expr: increase(media_server_pipeline_executions_total{status="failed"}[15m]) >= 3
+        for: 1m
+        labels: {severity: warning, service: workers}
+        annotations:
+          summary: Repeated media pipeline failures
+          description: At least three pipeline executions failed in fifteen minutes.
+
+      - alert: MediaPipelineStageP95Slow
+        expr: >-
+          histogram_quantile(0.95,
+            sum by (le, stage) (rate(media_server_pipeline_stage_duration_seconds_bucket{status="completed"}[15m])))
+          > 60
+        for: 15m
+        labels: {severity: warning, service: workers}
+        annotations:
+          summary: A media pipeline stage is slow
+          description: One or more stages have a p95 duration above 60 seconds.
+      - alert: DenseFrameExtractionRejected
+        expr: increase(media_server_frame_extraction_rejections_total[15m]) > 0
+        for: 1m
+        labels: {severity: warning, service: workers}
+        annotations:
+          summary: A dense frame extraction request was rejected
+          description: The requested policy exceeded a workspace frame or duration guard. Review the interval and quota before retrying.
+
+      - alert: PipelineDispatchBacklog
+        expr: max(media_server_outbox_oldest_age_seconds) > 60
+        for: 5m
+        labels: {severity: critical, service: dispatcher}
+        annotations:
+          summary: Durable pipeline dispatch is delayed
+          description: The oldest committed outbox event has waited more than one minute, indicating broker, dispatcher, or search-projection degradation.
+
+      - alert: PipelineQueueGrowing
+        expr: max(media_server_pipeline_queued) > 100
+        for: 10m
+        labels: {severity: warning, service: workers}
+        annotations:
+          summary: Media pipeline queue is growing
+          description: More than 100 executions are queued or retrying. Scale normal or large-media workers and inspect tenant-heavy workloads.
+
