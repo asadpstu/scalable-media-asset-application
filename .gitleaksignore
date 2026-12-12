@@ -1,8 +1,7 @@
 # Reviewed false positives (exact fingerprints only; new findings still fail CI):
 #  - docker-compose.test.yml: credentials of the disposable, network-isolated test MinIO
+#    (current lines carry an inline gitleaks:allow; the entries below cover older commits)
 #  - backend/app/main.py: the HTTP header name "Idempotency-Key", not a key
 76c41e1273c0b1363e8740c8b98c87fe3ae28ee5:docker-compose.test.yml:generic-api-key:37
 76c41e1273c0b1363e8740c8b98c87fe3ae28ee5:docker-compose.test.yml:generic-api-key:60
 76bc7bdf1dceea86feed398b2642f7f2e6f4b39a:backend/app/main.py:generic-api-key:694
-docker-compose.test.yml:generic-api-key:40
-docker-compose.test.yml:generic-api-key:67

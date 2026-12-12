@@ -36,7 +36,10 @@ jobs:
       - name: Dependency audit
         run: docker compose -f docker-compose.test.yml run --rm --no-deps backend-tests pip-audit -r requirements.txt
       - name: Export OpenAPI contract
-        run: docker compose -f docker-compose.test.yml run --rm --no-deps backend-tests python -m app.cli export-openapi /app/openapi.json
+        # the code is mounted read-only: write inside the container, stream the file out
+        run: >-
+          docker compose -f docker-compose.test.yml run --rm --no-deps -T backend-tests sh -c
+          "python -m app.cli export-openapi /tmp/openapi.json >&2 && cat /tmp/openapi.json" > backend/openapi.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: openapi

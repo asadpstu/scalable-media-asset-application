@@ -33,7 +33,7 @@ test:  ## Unit + integration tests against real PostgreSQL/Redis/MinIO
 	$(TEST_COMPOSE) run --rm --build backend-tests pytest -q
 
 test-unit:  ## Fast tests with no external services
-	$(TEST_COMPOSE) run --rm --no-deps -e DATABASE_URL=sqlite:///./unit.db backend-tests pytest -q tests/unit
+	$(TEST_COMPOSE) run --rm --no-deps -e DATABASE_URL=sqlite:////tmp/unit.db backend-tests pytest -q tests/unit
 
 test-down:  ## Remove the test stack
 	$(TEST_COMPOSE) down -v --remove-orphans
@@ -53,8 +53,7 @@ frontend-check:  ## Frontend unit tests and production build
 	cd frontend && npm ci && npm test -- --run && npm run build
 
 openapi:  ## Export the OpenAPI document to docs/openapi.json
-	$(TEST_COMPOSE) run --rm --no-deps backend-tests python -m app.cli export-openapi /app/openapi.json
-	mv backend/openapi.json docs/openapi.json
+	$(TEST_COMPOSE) run --rm --no-deps -T backend-tests sh -c "python -m app.cli export-openapi /tmp/openapi.json >&2 && cat /tmp/openapi.json" > docs/openapi.json
 
 reconcile:  ## Verify lineage closure and tenant usage counters (running stack)
 	docker compose exec backend-1 python -m app.cli verify-closure
