@@ -1,7 +1,7 @@
 // Correctness smoke: every hot endpoint answers correctly at low rate. CI-safe (~40 s).
 import http from "k6/http";
 import { check, sleep } from "k6";
-import { API, adminToken, ensureTenant, json, seedAsset, seedLineage, safeSummary } from "./lib.js";
+import { API, adminToken, ensureTenant, json, seedAsset, seedLineage, safeSummary, waitUntilSearchable } from "./lib.js";
 
 export const options = {
   vus: 5,
@@ -14,6 +14,7 @@ export function setup() {
   const token = ensureTenant(admin, "load-smoke", "load-smoke-password-1", { requests_per_second: 2000, burst: 4000, max_inflight_requests: 500 });
   const ids = Array.from({ length: 10 }, (_, i) => seedAsset(token, i));
   seedLineage(token, ids);
+  waitUntilSearchable(token, ids);
   return { token, ids };
 }
 

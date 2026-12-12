@@ -3,7 +3,7 @@
 // Compare runs on the same machine only; see docs/SCALABILITY.md.
 import http from "k6/http";
 import { check } from "k6";
-import { API, ensureTenant, json, seedAsset, seedLineage, safeSummary } from "./lib.js";
+import { API, ensureTenant, json, seedAsset, seedLineage, safeSummary, waitUntilSearchable } from "./lib.js";
 
 export const options = {
   scenarios: { catalog: { executor: "constant-vus", vus: Number(__ENV.VUS || 64), duration: __ENV.DURATION || "60s" } },
@@ -14,6 +14,7 @@ export function setup() {
   const good = ensureTenant(null, "load-catalog", "load-catalog-password-1", {});
   const ids = Array.from({ length: Number(__ENV.SEED_ASSETS || 60) }, (_, i) => seedAsset(good, i));
   seedLineage(good, ids);
+  waitUntilSearchable(good, ids);
   return { good, ids };
 }
 

@@ -1,6 +1,6 @@
 // Shared helpers for k6 scripts (k6 runs ES modules, not Node).
 import http from "k6/http";
-import { check, fail } from "k6";
+import { check, fail, sleep } from "k6";
 
 export const BASE = __ENV.BASE_URL || "http://host.docker.internal:8000";
 export const API = `${BASE}/api/v1`;
@@ -72,6 +72,23 @@ export function seedAsset(token, i) {
   const done = http.post(`${API}/uploads/${created.json("upload_id")}/complete`, "{}", json(token));
   if (done.status !== 200) fail(`complete failed: ${done.status} ${done.body}`);
   return done.json("asset.id");
+}
+
+/**
+ * Search is eventually consistent: a new asset is indexed a few seconds after its upload
+ * completes (about 2.6 s on a laptop). Wait until a query finds every seeded asset, so the
+ * measured run starts from a settled index instead of counting the indexing delay as errors.
+ */
+export function waitUntilSearchable(token, ids, query = "seed", timeoutSeconds = 60) {
+  const wanted = new Set(ids);
+  const deadline = Date.now() + timeoutSeconds * 1000;
+  while (Date.now() < deadline) {
+    const r = http.post(`${API}/assets/search`, JSON.stringify({ query, sort: "newest", page_size: Math.min(200, ids.length * 2) }), json(token));
+    const found = r.status === 200 ? (r.json("items") || []).filter((a) => wanted.has(a.id)).length : 0;
+    if (found === wanted.size) return;
+    sleep(0.25);
+  }
+  fail(`seeded assets not searchable within ${timeoutSeconds} s`);
 }
 
 /** Link assets into chains so lineage queries have real depth. */

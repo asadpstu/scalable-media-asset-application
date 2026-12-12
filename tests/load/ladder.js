@@ -9,7 +9,7 @@
 import http from "k6/http";
 import { check } from "k6";
 import { Counter } from "k6/metrics";
-import { API, ensureTenant, json, seedAsset, seedLineage, safeSummary } from "./lib.js";
+import { API, ensureTenant, json, seedAsset, seedLineage, safeSummary, waitUntilSearchable } from "./lib.js";
 
 const STEPS = (__ENV.STEPS || "300,1000,2500,5000,10000").split(",").map(Number);
 const STEP_SECONDS = parseInt(__ENV.STEP_DURATION || "60s", 10);
@@ -50,6 +50,7 @@ export function setup() {
   const good = ensureTenant(null, "load-catalog", "load-catalog-password-1", {});
   const ids = Array.from({ length: Number(__ENV.SEED_ASSETS || 40) }, (_, i) => seedAsset(good, i));
   seedLineage(good, ids);
+  waitUntilSearchable(good, ids);
   return { good, ids };
 }
 

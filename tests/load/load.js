@@ -10,7 +10,7 @@
 import http from "k6/http";
 import { check } from "k6";
 import { Counter } from "k6/metrics";
-import { API, adminToken, ensureTenant, json, seedAsset, seedLineage, safeSummary } from "./lib.js";
+import { API, adminToken, ensureTenant, json, seedAsset, seedLineage, safeSummary, waitUntilSearchable } from "./lib.js";
 
 const n = (key, fallback) => Number(__ENV[key] || fallback);
 const noisyRejected = new Counter("noisy_rejected");
@@ -62,6 +62,7 @@ export function setup() {
   });
   const ids = Array.from({ length: n("SEED_ASSETS", 60) }, (_, i) => seedAsset(good, i));
   seedLineage(good, ids);
+  waitUntilSearchable(good, ids);
   // The noisy tenant needs no data of its own (and may still be suspended by a
   // previous run): it reads the good tenant's assets, which must stay invisible.
   return { good, noisy, ids };
