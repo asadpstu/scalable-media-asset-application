@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="22" failures="0" errors="0" time="0.07556975">
+    <testsuite name="src/features/lineage/model.test.ts" timestamp="2026-12-12T06:36:50.766Z" hostname="Asads-MacBook-Pro.local" tests="4" failures="0" errors="0" skipped="0" time="0.01979525">
+        <testcase classname="src/features/lineage/model.test.ts" name="lineage model &gt; places nodes in columns by the server&apos;s signed depth" time="0.014458167">
+        </testcase>
+        <testcase classname="src/features/lineage/model.test.ts" name="lineage model &gt; groups sibling outputs of the same kind" time="0.000590375">
+        </testcase>
+        <testcase classname="src/features/lineage/model.test.ts" name="lineage model &gt; falls back to walking edges when depth is missing" time="0.000254709">
+        </testcase>
+        <testcase classname="src/features/lineage/model.test.ts" name="lineage model &gt; finds direct neighbours in each direction" time="0.00091075">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/features/uploads/multipartUpload.test.ts" timestamp="2026-12-12T06:36:50.767Z" hostname="Asads-MacBook-Pro.local" tests="6" failures="0" errors="0" skipped="0" time="0.015810167">
+        <testcase classname="src/features/uploads/multipartUpload.test.ts" name="multipart helpers &gt; computes missing parts and byte ranges" time="0.006654833">
+        </testcase>
+        <testcase classname="src/features/uploads/multipartUpload.test.ts" name="multipart helpers &gt; scales concurrency with size within the CPU budget" time="0.000243875">
+        </testcase>
+        <testcase classname="src/features/uploads/multipartUpload.test.ts" name="MultipartUpload &gt; uploads only the parts the server does not have (resume)" time="0.001244">
+        </testcase>
+        <testcase classname="src/features/uploads/multipartUpload.test.ts" name="MultipartUpload &gt; retries a transient part failure" time="0.000618292">
+        </testcase>
+        <testcase classname="src/features/uploads/multipartUpload.test.ts" name="MultipartUpload &gt; fails after max attempts without leaving siblings running" time="0.004581375">
+        </testcase>
+        <testcase classname="src/features/uploads/multipartUpload.test.ts" name="MultipartUpload &gt; pauses with UploadPaused" time="0.000918041">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/shared/api/client.test.ts" timestamp="2026-12-12T06:36:50.768Z" hostname="Asads-MacBook-Pro.local" tests="4" failures="0" errors="0" skipped="0" time="0.010724834">
+        <testcase classname="src/shared/api/client.test.ts" name="retryDelayMs &gt; honours Retry-After seconds, capped at 30 s" time="0.003953292">
+        </testcase>
+        <testcase classname="src/shared/api/client.test.ts" name="retryDelayMs &gt; uses jittered exponential backoff otherwise" time="0.001479209">
+        </testcase>
+        <testcase classname="src/shared/api/client.test.ts" name="ApiError &gt; exposes RFC 9457 problem fields" time="0.000913875">
+        </testcase>
+        <testcase classname="src/shared/api/client.test.ts" name="ApiError &gt; formats the first field error" time="0.000364542">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/shared/lib/metadata.test.ts" timestamp="2026-12-12T06:36:50.768Z" hostname="Asads-MacBook-Pro.local" tests="4" failures="0" errors="0" skipped="0" time="0.008122958">
+        <testcase classname="src/shared/lib/metadata.test.ts" name="parseSearch &gt; separates metadata filters from free text" time="0.003522584">
+        </testcase>
+        <testcase classname="src/shared/lib/metadata.test.ts" name="parseSearch &gt; supports quoted values and typed values" time="0.000304333">
+        </testcase>
+        <testcase classname="src/shared/lib/metadata.test.ts" name="parseSearch &gt; leaves plain text alone" time="0.00034975">
+        </testcase>
+        <testcase classname="src/shared/lib/metadata.test.ts" name="coerceMetadataValue &gt; keeps long digit strings as text" time="0.001133167">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/shared/lib/routing.test.ts" timestamp="2026-12-12T06:36:50.768Z" hostname="Asads-MacBook-Pro.local" tests="2" failures="0" errors="0" skipped="0" time="0.009171166">
+        <testcase classname="src/shared/lib/routing.test.ts" name="hash routes &gt; round-trips deep links" time="0.006366958">
+        </testcase>
+        <testcase classname="src/shared/lib/routing.test.ts" name="hash routes &gt; falls back to the overview for unknown pages" time="0.000422459">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/shared/lib/sse.test.ts" timestamp="2026-12-12T06:36:50.768Z" hostname="Asads-MacBook-Pro.local" tests="2" failures="0" errors="0" skipped="0" time="0.011945375">
+        <testcase classname="src/shared/lib/sse.test.ts" name="SseParser &gt; parses events split across chunks and ignores keep-alives" time="0.00935325">
+        </testcase>
+        <testcase classname="src/shared/lib/sse.test.ts" name="SseParser &gt; joins multi-line data and normalizes CRLF" time="0.000141">
+        </testcase>
+    </testsuite>
+</testsuites>

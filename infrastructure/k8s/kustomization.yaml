@@ -4,7 +4,9 @@ namespace: scalable-media
 resources:
   - namespace.yaml
   - configmap.yaml
+  - pgbouncer.yaml
   - api.yaml
   - workers.yaml
   - dispatcher.yaml
+  - maintenance.yaml
   - ingress.yaml

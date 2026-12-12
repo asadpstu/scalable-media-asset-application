@@ -12,10 +12,12 @@ spec:
       terminationGracePeriodSeconds: 120
       containers:
         - name: worker
-          image: ghcr.io/example/scalable-media-asset-server:3.2.0
-          command: ["celery", "-A", "app.worker.celery_app", "worker", "--loglevel=INFO", "--queues=media", "--concurrency=2", "--hostname=media@%h"]
+          image: ghcr.io/example/scalable-media-asset-server:4.0.0
+          command: ["/bin/sh", "-c", "mkdir -p $PROMETHEUS_MULTIPROC_DIR && rm -f $PROMETHEUS_MULTIPROC_DIR/* && exec celery -A app.workers.worker_main worker --loglevel=INFO --queues=media --concurrency=2 --prefetch-multiplier=1 --hostname=media@%h"]
           env:
             - {name: TMPDIR, value: /var/tmp/media-work}
+            - {name: PROMETHEUS_MULTIPROC_DIR, value: /var/tmp/media-work/prometheus}
+          ports: [{name: metrics, containerPort: 9100}]
           envFrom:
             - configMapRef: {name: media-server-config}
             - secretRef: {name: media-server-secrets}
@@ -42,10 +44,12 @@ spec:
       terminationGracePeriodSeconds: 600
       containers:
         - name: worker
-          image: ghcr.io/example/scalable-media-asset-server:3.2.0
-          command: ["celery", "-A", "app.worker.celery_app", "worker", "--loglevel=INFO", "--queues=media-large", "--concurrency=1", "--hostname=large@%h"]
+          image: ghcr.io/example/scalable-media-asset-server:4.0.0
+          command: ["/bin/sh", "-c", "mkdir -p $PROMETHEUS_MULTIPROC_DIR && rm -f $PROMETHEUS_MULTIPROC_DIR/* && exec celery -A app.workers.worker_main worker --loglevel=INFO --queues=media-large --concurrency=1 --prefetch-multiplier=1 --hostname=large@%h"]
           env:
             - {name: TMPDIR, value: /var/tmp/media-work}
+            - {name: PROMETHEUS_MULTIPROC_DIR, value: /var/tmp/media-work/prometheus}
+          ports: [{name: metrics, containerPort: 9100}]
           envFrom:
             - configMapRef: {name: media-server-config}
             - secretRef: {name: media-server-secrets}

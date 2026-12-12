@@ -1,0 +1,116 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (lint, migrations, unit + integration tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start PostgreSQL, Redis and MinIO
+        run: docker compose -f docker-compose.test.yml up -d --wait test-postgres test-redis test-minio
+      - name: Build test image
+        run: docker compose -f docker-compose.test.yml build backend-tests
+      - name: Lint
+        run: docker compose -f docker-compose.test.yml run --rm --no-deps backend-tests ruff check app tests
+      - name: Type-check with mypy
+        run: docker compose -f docker-compose.test.yml run --rm --no-deps backend-tests mypy
+      - name: Migrations apply, roll back and re-apply; models match migrations
+        run: >-
+          docker compose -f docker-compose.test.yml run --rm backend-tests sh -c
+          "alembic upgrade head && alembic downgrade 0003_frame_policy && alembic upgrade head && alembic check"
+      - name: Tests (real PostgreSQL / Redis / MinIO, FFmpeg)
+        run: docker compose -f docker-compose.test.yml run --rm backend-tests pytest -q -p no:cacheprovider
+      - name: Dependency audit
+        run: docker compose -f docker-compose.test.yml run --rm --no-deps backend-tests pip-audit -r requirements.txt
+      - name: Export OpenAPI contract
+        run: docker compose -f docker-compose.test.yml run --rm --no-deps backend-tests python -m app.cli export-openapi /app/openapi.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openapi
+          path: backend/openapi.json
+      - name: Tear down
+        if: always()
+        run: docker compose -f docker-compose.test.yml down -v
+
+  frontend:
+    name: Frontend (typecheck, lint, unit tests, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+
+  config:
+    name: Deployment config validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose files
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+          docker compose -f docker-compose.test.yml config --quiet
+      - name: Prometheus rules and config
+        run: |
+          docker run --rm -v "$PWD/infrastructure:/etc/prometheus" --entrypoint promtool prom/prometheus:v3.4.1 check config /etc/prometheus/prometheus.yml
+          docker run --rm -v "$PWD/infrastructure:/cfg" --entrypoint promtool prom/prometheus:v3.4.1 check rules /cfg/prometheus-alerts.yml
+      - name: Kubernetes manifests render
+        run: docker run --rm -v "$PWD/infrastructure/k8s:/k" registry.k8s.io/kubectl:v1.33.0 kustomize /k > /dev/null
+      - name: Grafana dashboards are generated from code
+        run: |
+          python3 infrastructure/grafana/generate_dashboards.py
+          git diff --exit-code infrastructure/grafana/dashboards
+
+  e2e-smoke:
+    name: Full stack + k6 smoke
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start stack
+        run: |
+          cp .env.example .env
+          docker compose up -d --build --wait api-gateway pipeline-dispatcher maintenance worker-media
+      - name: Create the first workspace
+        run: |
+          curl -fsS -X POST localhost:8000/api/v1/auth/setup -H 'content-type: application/json' \
+            -d '{"tenant_name":"CI","admin_email":"ci@example.com","password":"ci-pipeline-password-1"}' > /dev/null
+      - name: k6 smoke
+        run: |
+          docker run --rm --network host -e BASE_URL=http://localhost:8000 \
+            -e SMAS_ADMIN_EMAIL=ci@example.com -e SMAS_ADMIN_PASSWORD=ci-pipeline-password-1 \
+            -v "$PWD/tests/load:/scripts:ro" grafana/k6:0.57.0 run --quiet /scripts/smoke.js
+      - name: Service logs on failure
+        if: failure()
+        run: docker compose logs --tail=200
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

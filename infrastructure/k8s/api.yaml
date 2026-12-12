@@ -17,13 +17,18 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
         - name: api
-          image: ghcr.io/example/scalable-media-asset-server:3.2.0
+          image: ghcr.io/example/scalable-media-asset-server:4.0.0
           imagePullPolicy: IfNotPresent
-          command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+          command: ["/app/serve-api.sh"]  # WEB_CONCURRENCY processes; metrics aggregated across them
           ports: [{name: http, containerPort: 8000}]
           envFrom:
             - configMapRef: {name: media-server-config}
             - secretRef: {name: media-server-secrets}
+          env:
+            # API transactions go through PgBouncer (pgbouncer.yaml); explicit env wins over envFrom
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: media-server-secrets, key: POOLED_DATABASE_URL}}
+            - {name: DB_TRANSACTION_POOLER, value: "true"}
           readinessProbe:
             httpGet: {path: /health/ready, port: http}
             periodSeconds: 5
@@ -44,6 +49,11 @@ spec:
           lifecycle:
             preStop:
               exec: {command: ["/bin/sh", "-c", "sleep 10"]}
+          volumeMounts:
+            - {name: prometheus, mountPath: /var/tmp/prometheus-api}
+      volumes:
+        - name: prometheus
+          emptyDir: {medium: Memory, sizeLimit: 64Mi}
 ---
 apiVersion: v1
 kind: Service

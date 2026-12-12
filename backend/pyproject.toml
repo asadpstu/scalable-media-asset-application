@@ -1,29 +1,35 @@
 [project]
 name = "media-asset-server"
-version = "3.2.0"
-description = "Scalable multi-tenant media asset and transformation lineage service"
+version = "4.0.0"
+description = "Scalable multi-tenant media asset server with transformation lineage"
 requires-python = ">=3.12"
-dependencies = [
-  "fastapi==0.116.1",
-  "uvicorn[standard]==0.35.0",
-  "sqlalchemy==2.0.41",
-  "alembic==1.16.2",
-  "psycopg[binary]==3.2.9",
-  "pydantic-settings==2.10.1",
-  "python-jose[cryptography]==3.5.0",
-  "passlib[bcrypt]==1.7.4",
-  "bcrypt==4.2.1",
-  "redis==6.2.0",
-  "boto3==1.39.3",
-  "opensearch-py==3.0.0",
-  "celery==5.5.3",
-  "python-multipart==0.0.20",
-  "prometheus-client==0.22.1",
-  "Pillow==11.3.0",
-  "httpx==0.28.1",
-  "pytest==8.4.1"
-]
+# Pinned runtime dependencies live in requirements.txt (single source for images).
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+markers = [
+  "integration: requires PostgreSQL, Redis and MinIO (docker-compose.test.yml)",
+  "media: requires ffmpeg/ffprobe binaries",
+]
+filterwarnings = ["ignore::DeprecationWarning:botocore.*"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py312"
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "BLE001"]
+ignore = ["S101", "S105", "S110", "S311", "S603", "B008", "B905", "E501", "UP017", "UP037", "UP040", "UP042", "S608", "BLE001"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "B"]
+"**/__init__.py" = ["F401"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = false
+packages = ["app.core", "app.services", "app.schemas"]

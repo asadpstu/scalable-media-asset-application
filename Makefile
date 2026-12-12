@@ -1,35 +1,93 @@
-.PHONY: up down reset logs test security load-test validate openapi
+.PHONY: rolling help env up down reset logs test test-unit test-down lint typecheck audit frontend-check openapi load-smoke load-test load-capacity package validate reconcile
 
-up:
-	docker compose up --build
+TEST_COMPOSE := docker compose -f docker-compose.test.yml
 
-down:
+help:  ## List targets
+	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
+
+env:  ## Create .env from the example (once)
+	@test -f .env || cp .env.example .env
+
+up: env  ## Build and start the full local stack
+	docker compose up --build -d
+	@echo "Console http://localhost:3000  API http://localhost:8000/docs  Grafana http://localhost:3001"
+
+rolling:  ## Zero-downtime rebuild of the API replicas, one at a time (Compose recreates all at once)
+	docker compose build backend-1
+	@for r in backend-1 backend-2 backend-3; do \
+		echo "==> $$r"; docker compose up -d --no-deps --no-build --force-recreate --wait $$r || exit 1; \
+	done
+
+down:  ## Stop the stack
 	docker compose down --remove-orphans
 
-reset:
+reset: env  ## Destroy volumes and rebuild
 	docker compose down -v --remove-orphans
-	docker compose up --build
+	docker compose up --build -d
 
-logs:
+logs:  ## Follow logs
 	docker compose logs --tail=200 -f
 
-test:
-	docker compose run --rm backend-1 pytest -q
+test:  ## Unit + integration tests against real PostgreSQL/Redis/MinIO
+	$(TEST_COMPOSE) up -d --wait test-postgres test-redis test-minio
+	$(TEST_COMPOSE) run --rm --build backend-tests pytest -q
 
+test-unit:  ## Fast tests with no external services
+	$(TEST_COMPOSE) run --rm --no-deps -e DATABASE_URL=sqlite:///./unit.db backend-tests pytest -q tests/unit
 
-load-test:
-	docker run --rm \
-		-e BASE_URL=http://host.docker.internal:8000 \
-		-e SMAS_ADMIN_EMAIL="$${SMAS_ADMIN_EMAIL}" \
-		-e SMAS_ADMIN_PASSWORD="$${SMAS_ADMIN_PASSWORD}" \
-		-e START_RPS="$${START_RPS:-50}" \
-		-e BASELINE_RPS="$${BASELINE_RPS:-1000}" \
-		-e SPIKE_RPS="$${SPIKE_RPS:-10000}" \
-		-e WARMUP="$${WARMUP:-2m}" \
-		-e RAMP="$${RAMP:-2m}" \
-		-e HOLD="$${HOLD:-5m}" \
-		-v "$$(pwd)/tests/load:/scripts:ro" grafana/k6 run /scripts/smoke.js
+test-down:  ## Remove the test stack
+	$(TEST_COMPOSE) down -v --remove-orphans
 
-validate:
+lint:  ## Ruff (backend) and ESLint/tsc (frontend)
+	$(TEST_COMPOSE) run --rm --no-deps backend-tests ruff check app tests
+	cd frontend && npm run lint && npm run typecheck
+
+typecheck:  ## mypy on the core layers
+	$(TEST_COMPOSE) run --rm --no-deps backend-tests mypy
+
+audit:  ## Dependency vulnerability audit
+	$(TEST_COMPOSE) run --rm --no-deps backend-tests pip-audit -r requirements.txt
+	cd frontend && npm audit --omit=dev
+
+frontend-check:  ## Frontend unit tests and production build
+	cd frontend && npm ci && npm test -- --run && npm run build
+
+openapi:  ## Export the OpenAPI document to docs/openapi.json
+	$(TEST_COMPOSE) run --rm --no-deps backend-tests python -m app.cli export-openapi /app/openapi.json
+	mv backend/openapi.json docs/openapi.json
+
+reconcile:  ## Verify lineage closure and tenant usage counters (running stack)
+	docker compose exec backend-1 python -m app.cli verify-closure
+	docker compose exec backend-1 python -m app.cli reconcile-usage
+
+# k6 joins the Compose network: Docker Desktop's port forwarding adds its own
+# latency spikes, which would be measured as the server's.
+LOAD_NETWORK ?= scalable-media-asset-server_default
+
+load-smoke:  ## Short k6 smoke against the running stack (needs SMAS_ADMIN_EMAIL/PASSWORD)
+	docker run --rm --network $(LOAD_NETWORK) \
+		-e BASE_URL=http://api-gateway:80 -e STORAGE_REWRITE=http://localhost:9000=http://minio:9000 \
+		-e SMAS_ADMIN_EMAIL="$${SMAS_ADMIN_EMAIL}" -e SMAS_ADMIN_PASSWORD="$${SMAS_ADMIN_PASSWORD}" -e SMAS_ADMIN_TOKEN="$${SMAS_ADMIN_TOKEN:-}" \
+		-v "$$(pwd)/tests/load:/scripts:ro" grafana/k6:0.57.0 run /scripts/smoke.js
+
+load-test:  ## Ramp/spike k6 profile (tune START_RPS/BASELINE_RPS/SPIKE_RPS)
+	docker run --rm --network $(LOAD_NETWORK) \
+		-e BASE_URL=http://api-gateway:80 -e STORAGE_REWRITE=http://localhost:9000=http://minio:9000 \
+		-e SMAS_ADMIN_EMAIL="$${SMAS_ADMIN_EMAIL}" -e SMAS_ADMIN_PASSWORD="$${SMAS_ADMIN_PASSWORD}" -e SMAS_ADMIN_TOKEN="$${SMAS_ADMIN_TOKEN:-}" \
+		-e START_RPS="$${START_RPS:-50}" -e BASELINE_RPS="$${BASELINE_RPS:-1000}" -e SPIKE_RPS="$${SPIKE_RPS:-10000}" \
+		-e WARMUP="$${WARMUP:-2m}" -e RAMP="$${RAMP:-2m}" -e HOLD="$${HOLD:-5m}" \
+		-v "$$(pwd)/tests/load:/scripts:ro" grafana/k6:0.57.0 run /scripts/load.js
+
+load-capacity:  ## Closed-loop capacity probe: VUS clients back to back (reuses the load tenants)
+	docker run --rm --network $(LOAD_NETWORK) \
+		-e BASE_URL=http://api-gateway:80 -e STORAGE_REWRITE=http://localhost:9000=http://minio:9000 \
+		-e VUS="$${VUS:-64}" -e DURATION="$${DURATION:-60s}" \
+		-v "$$(pwd)/tests/load:/scripts:ro" grafana/k6:0.57.0 run /scripts/capacity.js
+
+package:  ## Source ZIP for sharing: git-visible files only, never .env; fails on tokens/keys
+	scripts/package-release.sh
+
+validate:  ## Static validation of compose and manifests
+	@test -f .env || cp .env.example .env
 	docker compose config --quiet
-	python -m compileall -q backend/app backend/tests
+	docker compose -f docker-compose.test.yml config --quiet

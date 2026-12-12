@@ -1,0 +1,50 @@
+# Heartbeat reaper, upload expiry, idempotency purge and gauge collection.
+# Every job is idempotent and row-locked, so a second replica is safe.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media-maintenance
+  namespace: scalable-media
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: media-maintenance}}
+  template:
+    metadata: {labels: {app: media-maintenance}}
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: maintenance
+          image: ghcr.io/example/scalable-media-asset-server:4.0.0
+          command: ["python", "-m", "app.workers.maintenance"]
+          ports: [{name: metrics, containerPort: 9100}]
+          envFrom:
+            - configMapRef: {name: media-server-config}
+            - secretRef: {name: media-server-secrets}
+          livenessProbe:
+            httpGet: {path: /metrics, port: metrics}
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+---
+# Schema migrations run once per release, before the API rolls (advisory-locked).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: media-migrate
+  namespace: scalable-media
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: ghcr.io/example/scalable-media-asset-server:4.0.0
+          command: ["/bin/sh", "-c", "python -m app.cli preflight && alembic upgrade head && python -m app.cli bootstrap"]
+          envFrom:
+            - configMapRef: {name: media-server-config}
+            - secretRef: {name: media-server-secrets}

@@ -1,0 +1,116 @@
+{
+ "root_group": {
+  "name": "",
+  "path": "",
+  "id": "d41d8cd98f00b204e9800998ecf8427e",
+  "groups": {
+   "setup": {
+    "name": "setup",
+    "path": "::setup",
+    "id": "5c0f8025f7e0b6654089e5b00e950f1a",
+    "groups": {},
+    "checks": {
+     "login 200": {
+      "path": "::setup::login 200",
+      "id": "647055af8ffe21e58084ae4b140cdda0",
+      "passes": 1,
+      "fails": 0,
+      "name": "login 200"
+     }
+    }
+   }
+  },
+  "checks": {
+   "ok": {
+    "fails": 0,
+    "name": "ok",
+    "path": "::ok",
+    "id": "2385b52f13b6c5244d846734f1757fa3",
+    "passes": 40541
+   }
+  }
+ },
+ "metrics": {
+  "http_req_blocked": {
+   "med": 0.002625,
+   "p(95)": 0.008458,
+   "p(99)": 0.03964221999999997
+  },
+  "http_req_waiting": {
+   "med": 51.7804375,
+   "p(95)": 189.1640962,
+   "p(99)": 356.53346920999996
+  },
+  "http_req_connecting": {
+   "p(95)": 0,
+   "p(99)": 0,
+   "med": 0
+  },
+  "http_req_failed": {
+   "fails": 40830,
+   "passes": 0,
+   "value": 0
+  },
+  "http_req_tls_handshaking": {
+   "p(95)": 0,
+   "p(99)": 0,
+   "med": 0
+  },
+  "http_req_receiving": {
+   "med": 0.050687499999999996,
+   "p(95)": 0.878524849999996,
+   "p(99)": 3.147319069999999
+  },
+  "data_received": {
+   "count": 156831751,
+   "rate": 3302518.316484524
+  },
+  "http_req_sending": {
+   "p(99)": 0.20779160999999952,
+   "med": 0.009208,
+   "p(95)": 0.035667
+  },
+  "http_reqs": {
+   "count": 40830,
+   "rate": 859.7865037039796
+  },
+  "http_req_duration{expected_response:true}": {
+   "med": 52.022062,
+   "p(95)": 189.71750594999995,
+   "p(99)": 357.97400368
+  },
+  "vus": {
+   "value": 64,
+   "min": 0,
+   "max": 64
+  },
+  "checks": {
+   "passes": 40542,
+   "fails": 0,
+   "value": 1
+  },
+  "data_sent": {
+   "count": 22874302,
+   "rate": 481680.5324822177
+  },
+  "vus_max": {
+   "max": 64,
+   "value": 64,
+   "min": 64
+  },
+  "iteration_duration": {
+   "med": 52.659708,
+   "p(95)": 190.439083,
+   "p(99)": 358.87968359999985
+  },
+  "iterations": {
+   "count": 40541,
+   "rate": 853.700824067182
+  },
+  "http_req_duration": {
+   "med": 52.022062,
+   "p(95)": 189.71750594999995,
+   "p(99)": 357.97400368
+  }
+ }
+}

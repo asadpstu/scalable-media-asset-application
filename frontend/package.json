@@ -1,24 +1,36 @@
 {
   "name": "scalable-media-asset-server-ui",
   "private": true,
-  "version": "3.2.0",
+  "version": "4.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run"
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src --max-warnings=0",
+    "test": "vitest run",
+    "preview": "vite preview"
   },
   "dependencies": {
-    "@vitejs/plugin-react": "4.3.4",
+    "@fontsource-variable/inter": "5.2.8",
     "lucide-react": "0.468.0",
     "react": "18.3.1",
-    "react-dom": "18.3.1",
-    "typescript": "5.7.3",
-    "vite": "5.4.14"
+    "react-dom": "18.3.1"
   },
   "devDependencies": {
+    "@eslint/js": "9.30.1",
     "@types/react": "18.3.18",
     "@types/react-dom": "18.3.5",
-    "vitest": "2.1.8"
+    "@vitejs/plugin-react": "6.3.1",
+    "eslint": "9.30.1",
+    "eslint-plugin-react-hooks": "5.1.0",
+    "globals": "15.14.0",
+    "typescript": "5.7.3",
+    "typescript-eslint": "8.18.2",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

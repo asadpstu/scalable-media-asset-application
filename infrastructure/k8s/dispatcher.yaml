@@ -15,18 +15,15 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
         - name: dispatcher
-          image: ghcr.io/example/scalable-media-asset-server:3.2.0
-          command: ["python", "-m", "app.dispatcher"]
+          image: ghcr.io/example/scalable-media-asset-server:4.0.0
+          command: ["python", "-m", "app.workers.dispatcher"]
+          ports: [{name: metrics, containerPort: 9100}]
           envFrom:
             - configMapRef: {name: media-server-config}
             - secretRef: {name: media-server-secrets}
-          readinessProbe:
-            exec:
-              command:
-                - python
-                - -c
-                - "from pathlib import Path; assert b'app.dispatcher' in Path('/proc/1/cmdline').read_bytes()"
-            initialDelaySeconds: 5
+          livenessProbe:
+            httpGet: {path: /metrics, port: metrics}
+            initialDelaySeconds: 10
             periodSeconds: 15
           resources:
             requests: {cpu: 100m, memory: 128Mi}

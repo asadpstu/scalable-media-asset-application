@@ -18,3 +18,6 @@ security/reports/*
 # Local overrides
 .env.local
 .env
+
+# Private working notes (never committed)
+docs/private/

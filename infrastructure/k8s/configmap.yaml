@@ -7,13 +7,32 @@ data:
   APP_NAME: Scalable Media Asset Server
   ENVIRONMENT: production
   API_PREFIX: /api/v1
-  OPENSEARCH_INDEX: media-assets-v3
+  OPENSEARCH_INDEX: media-assets-v4
   CORS_ORIGINS: https://media.example.com
   DB_POOL_SIZE: "4"
   DB_MAX_OVERFLOW: "2"
   DB_POOL_TIMEOUT_SECONDS: "5"
   CACHE_TTL_SECONDS: "120"
-  REQUEST_RATE_LIMIT_PER_MINUTE: "1200000"
+  DEFAULT_REQUESTS_PER_SECOND: "500"
+  DEFAULT_BURST: "1000"
+  DEFAULT_MAX_INFLIGHT_REQUESTS: "200"
+  # Max API processes (HPA maxReplicas x workers): each gets this share of a tenant budget if Redis is down.
+  RATE_LIMIT_FALLBACK_PROCESSES: "60"
+  RESTRICTED_DOWNLOAD_TTL_SECONDS: "60"
+  REPLICA_MAX_CONCURRENCY: "64"   # per API process
+  # One uvicorn process per pod: the HPA scales pods, and each process holds its
+  # own DB pool (DB_POOL_SIZE + DB_MAX_OVERFLOW). Compose runs 2 per container.
+  WEB_CONCURRENCY: "1"
+  LOG_JSON: "true"
+  # Failures and requests over SLOW_REQUEST_MS are always logged; this share of the rest.
+  ACCESS_LOG_SAMPLE_RATE: "0.1"
+  SLOW_REQUEST_MS: "500"
+  # Forwarded headers are trusted only from the ingress controller's pod network.
+  # Set to the controller's CIDR; never "*" (clients could choose their own IP).
+  FORWARDED_ALLOW_IPS: "10.0.0.0/8"
+  # Separate Redis deployments: evictable cache vs. noeviction broker.
+  REDIS_URL: redis://redis-cache:6379/0
+  BROKER_URL: redis://redis-broker:6379/0
   PROCESSING_STREAM_SOURCE_THRESHOLD_BYTES: "2147483648"
   PROCESSING_MAX_FRAMES_PER_PIPELINE: "100000"
   PROCESSING_FRAME_UPLOAD_CONCURRENCY: "6"
