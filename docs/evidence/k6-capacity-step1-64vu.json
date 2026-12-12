@@ -1,0 +1,116 @@
+{
+ "metrics": {
+  "http_req_tls_handshaking": {
+   "med": 0,
+   "p(95)": 0,
+   "p(99)": 0
+  },
+  "data_received": {
+   "count": 345224244,
+   "rate": 7191244.883331301
+  },
+  "http_req_waiting": {
+   "p(95)": 69.34634614999997,
+   "p(99)": 126.21124449999996,
+   "med": 26.477646
+  },
+  "vus_max": {
+   "value": 64,
+   "min": 64,
+   "max": 64
+  },
+  "http_req_blocked": {
+   "med": 0.001625,
+   "p(95)": 0.006125,
+   "p(99)": 0.022875
+  },
+  "data_sent": {
+   "count": 50510153,
+   "rate": 1052159.2432469232
+  },
+  "iterations": {
+   "count": 89971,
+   "rate": 1874.1542769464374
+  },
+  "http_req_connecting": {
+   "med": 0,
+   "p(95)": 0,
+   "p(99)": 0
+  },
+  "http_req_failed": {
+   "passes": 0,
+   "fails": 90260,
+   "value": 0
+  },
+  "checks": {
+   "passes": 89972,
+   "fails": 0,
+   "value": 1
+  },
+  "http_reqs": {
+   "count": 90260,
+   "rate": 1880.174334365356
+  },
+  "http_req_receiving": {
+   "med": 0.0349585,
+   "p(95)": 0.35958714999999963,
+   "p(99)": 1.260292
+  },
+  "http_req_duration{expected_response:true}": {
+   "med": 26.592333500000002,
+   "p(95)": 69.53057979999998,
+   "p(99)": 126.53470543999991
+  },
+  "http_req_sending": {
+   "med": 0.005625,
+   "p(95)": 0.026292,
+   "p(99)": 0.110625
+  },
+  "vus": {
+   "value": 64,
+   "min": 0,
+   "max": 64
+  },
+  "http_req_duration": {
+   "p(95)": 69.53057979999998,
+   "p(99)": 126.53470543999991,
+   "med": 26.592333500000002
+  },
+  "iteration_duration": {
+   "med": 26.826042,
+   "p(95)": 69.77922999999998,
+   "p(99)": 126.81545799999991
+  }
+ },
+ "root_group": {
+  "name": "",
+  "path": "",
+  "id": "d41d8cd98f00b204e9800998ecf8427e",
+  "groups": {
+   "setup": {
+    "name": "setup",
+    "path": "::setup",
+    "id": "5c0f8025f7e0b6654089e5b00e950f1a",
+    "groups": {},
+    "checks": {
+     "login 200": {
+      "name": "login 200",
+      "path": "::setup::login 200",
+      "id": "647055af8ffe21e58084ae4b140cdda0",
+      "passes": 1,
+      "fails": 0
+     }
+    }
+   }
+  },
+  "checks": {
+   "ok": {
+    "name": "ok",
+    "path": "::ok",
+    "id": "2385b52f13b6c5244d846734f1757fa3",
+    "passes": 89971,
+    "fails": 0
+   }
+  }
+ }
+}

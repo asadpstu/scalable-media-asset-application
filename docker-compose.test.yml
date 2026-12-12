@@ -1,0 +1,84 @@
+# Isolated test stack: real PostgreSQL, Redis and MinIO on tmpfs.
+# Usage:
+#   docker compose -f docker-compose.test.yml up -d --wait test-postgres test-redis test-minio
+#   docker compose -f docker-compose.test.yml run --rm backend-tests            # all tests
+#   docker compose -f docker-compose.test.yml run --rm backend-tests pytest -m "not integration"
+#   docker compose -f docker-compose.test.yml down -v
+name: smas-test
+
+services:
+  test-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: media_test
+      POSTGRES_USER: media
+      POSTGRES_PASSWORD: media
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U media -d media_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  test-redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  test-minio:
+    # MinIO stopped publishing images to Docker Hub and Quay (anonymous pulls are refused).
+    # Chainguard builds it from source: a signed, multi-arch image (MinIO RELEASE.2026-12-10),
+    # pinned by digest. It runs as uid 65532 and ships `mc`, so it also does the bucket setup.
+    image: cgr.dev/chainguard/minio@sha256:8f5871e8b468f4495c6c25abd7823e8b41dd8e74eb3c6befc0447a22bcb24ad5
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: test-access-key
+      MINIO_ROOT_PASSWORD: test-secret-key-0123456789  # gitleaks:allow disposable test MinIO, never deployed
+    tmpfs: [/data]
+    healthcheck:
+      # no curl or grep in the image: bash sends the HTTP request to the liveness endpoint itself
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /minio/health/live HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && read -r status <&3 && [[ $$status == *' 200 '* ]]"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  backend-tests:
+    build:
+      context: ./backend
+      target: test
+    working_dir: /app
+    volumes:
+      # Read-only: in CI the checkout belongs to the runner, not to the image's appuser, so
+      # nothing may write here. Mounting it read-only makes any such write fail locally too.
+      - ./backend:/app:ro
+    # A deliberately tiny scratch disk: large-media tests fill it to get a real ENOSPC.
+    tmpfs:
+      - /var/tmp/tiny:size=4m,mode=1777
+    environment:
+      ENVIRONMENT: test
+      DATABASE_URL: postgresql+psycopg://media:media@test-postgres:5432/media_test
+      REDIS_URL: redis://test-redis:6379/0
+      BROKER_URL: redis://test-redis:6379/1
+      S3_ENDPOINT_URL: http://test-minio:9000
+      S3_PUBLIC_ENDPOINT_URL: http://test-minio:9000
+      S3_ACCESS_KEY: test-access-key
+      S3_SECRET_KEY: test-secret-key-0123456789  # gitleaks:allow disposable test MinIO, never deployed
+      S3_BUCKET: media-test
+      OPENSEARCH_URL: http://opensearch-disabled:9200
+      SEARCH_ENABLED: "false"
+      REPLICA_MAX_CONCURRENCY: "256"
+      JWT_SECRET: test-secret-for-automated-tests-only-0123456789
+      LOG_LEVEL: WARNING
+      # tool caches and bytecode go to the container's own writable /tmp, never into /app
+      RUFF_CACHE_DIR: /tmp/ruff-cache
+      MYPY_CACHE_DIR: /tmp/mypy-cache
+      PYTHONDONTWRITEBYTECODE: "1"
+    depends_on:
+      test-postgres: {condition: service_healthy}
+      test-redis: {condition: service_healthy}
+      test-minio: {condition: service_healthy}
+    command: ["pytest", "-q"]

@@ -1,0 +1,25 @@
+# Development: its own namespace and a small footprint. Same image digest as production
+# is promoted later; nothing here is shared with the production namespace.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: scalable-media-dev
+resources:
+  - ../../k8s
+labels:
+  - pairs: {environment: development}
+replicas:
+  - {name: media-api, count: 1}
+  - {name: media-worker, count: 1}
+  - {name: media-pgbouncer, count: 1}
+  - {name: media-outbox-dispatcher, count: 1}
+patches:
+  - target: {kind: HorizontalPodAutoscaler}
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+  - target: {kind: PodDisruptionBudget}
+    patch: |-
+      - op: replace
+        path: /spec/minAvailable
+        value: 0

@@ -1,0 +1,99 @@
+{
+  "generated_at": "2026-12-12T08:14:20.901566+00:00",
+  "base_url": "http://localhost:8000",
+  "hold_seconds": 20,
+  "traffic_threads_per_tenant": 3,
+  "jobs_per_phase_per_tenant": 3,
+  "results": [
+    {
+      "scenario": "postgres-outage",
+      "fault": "stop postgres / start postgres",
+      "hold_seconds": 20.0,
+      "detection_s": 0.58,
+      "recovery_s": 10.87,
+      "traffic": {
+        "before": {
+          "requests": 606,
+          "failed": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 606
+          }
+        },
+        "during": {
+          "requests": 1725,
+          "failed": 1443,
+          "error_rate": 0.8365,
+          "status_codes": {
+            "200": 282,
+            "503": 1443
+          }
+        },
+        "recovery": {
+          "requests": 843,
+          "failed": 843,
+          "error_rate": 1.0,
+          "status_codes": {
+            "503": 843
+          }
+        },
+        "after": {
+          "requests": 1306,
+          "failed": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 1306
+          }
+        }
+      },
+      "jobs": {
+        "accepted": 12,
+        "refused_by_phase": {
+          "during": [
+            "503:db_unavailable",
+            "503:db_unavailable",
+            "503:db_unavailable",
+            "503:db_unavailable",
+            "503:db_unavailable",
+            "503:db_unavailable"
+          ]
+        },
+        "final_status": {
+          "completed": 12
+        },
+        "all_terminal": true,
+        "duplicate_completions": [],
+        "settle_s_after_heal": 24.6
+      },
+      "concurrency": {
+        "load-catalog": {
+          "peak_concurrent": 2,
+          "max_concurrent_jobs": 4,
+          "within_cap": true
+        },
+        "load-smoke": {
+          "peak_concurrent": 2,
+          "max_concurrent_jobs": 4,
+          "within_cap": true
+        }
+      },
+      "queue_backlog": {
+        "peak_celery_queue": 4,
+        "peak_pending_outbox": 3,
+        "drained_s_after_heal": 2.4
+      },
+      "fairness": {
+        "load-catalog": {
+          "completed": 6,
+          "p50_s": 2.865,
+          "max_s": 39.3
+        },
+        "load-smoke": {
+          "completed": 6,
+          "p50_s": 33.289,
+          "max_s": 41.22
+        }
+      }
+    }
+  ]
+}

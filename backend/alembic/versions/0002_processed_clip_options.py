@@ -14,11 +14,10 @@ depends_on = None
 
 
 def _columns(table_name: str) -> set[str]:
-    """Return current column names so the migration also works on fresh installs.
+    """Return current column names.
 
-    Revision 0001 builds from current SQLAlchemy metadata. A fresh database may
-    therefore already contain these columns before this compatibility revision
-    runs, while an existing v2.0.1 database still needs them added.
+    Databases created by the historical dynamic 0001 already contain these
+    columns; databases created from the frozen 0001 do not.
     """
     return {column["name"] for column in inspect(op.get_bind()).get_columns(table_name)}
 

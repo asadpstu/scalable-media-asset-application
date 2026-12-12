@@ -12,25 +12,34 @@ spec:
   template:
     metadata: {labels: {app: media-outbox-dispatcher}}
     spec:
+      automountServiceAccountToken: false  # the app never calls the Kubernetes API
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
       terminationGracePeriodSeconds: 30
       containers:
         - name: dispatcher
-          image: ghcr.io/example/scalable-media-asset-server:3.2.0
-          command: ["python", "-m", "app.dispatcher"]
+          image: scalable-media-asset-server  # resolved by kustomization.yaml / the release pipeline
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          command: ["python", "-m", "app.workers.dispatcher"]
+          ports: [{name: metrics, containerPort: 9100}]
           envFrom:
             - configMapRef: {name: media-server-config}
             - secretRef: {name: media-server-secrets}
-          readinessProbe:
-            exec:
-              command:
-                - python
-                - -c
-                - "from pathlib import Path; assert b'app.dispatcher' in Path('/proc/1/cmdline').read_bytes()"
-            initialDelaySeconds: 5
+          livenessProbe:
+            httpGet: {path: /metrics, port: metrics}
+            initialDelaySeconds: 10
             periodSeconds: 15
           resources:
             requests: {cpu: 100m, memory: 128Mi}
             limits: {cpu: 500m, memory: 512Mi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 1Gi}
+
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

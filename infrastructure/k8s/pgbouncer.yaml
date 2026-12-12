@@ -1,0 +1,92 @@
+# PgBouncer in transaction mode for the API pods only. Workers, the dispatcher and
+# maintenance connect to PostgreSQL directly: they hold session-level advisory
+# locks, which a transaction pooler cannot keep on one server connection.
+#
+# Upstream: the direct DATABASE_URL from media-server-secrets. The API reads
+# POOLED_DATABASE_URL (same credentials, host media-pgbouncer:5432).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media-pgbouncer
+  namespace: scalable-media
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app: media-pgbouncer}
+  template:
+    metadata:
+      labels: {app: media-pgbouncer}
+    spec:
+      automountServiceAccountToken: false  # the app never calls the Kubernetes API
+      terminationGracePeriodSeconds: 60
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: media-pgbouncer}}
+      securityContext: {runAsNonRoot: true, runAsUser: 70, runAsGroup: 70, fsGroup: 70, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: pgbouncer
+          image: docker.io/edoburu/pgbouncer:v1.24.1-p1@sha256:3db3d7223e93af52b4116f642951a1a5fa44702a88c2a59cf7562cac19320c9e
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          ports: [{name: postgres, containerPort: 5432}]
+          env:
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: media-server-secrets, key: DATABASE_URL}}
+            - {name: AUTH_TYPE, value: scram-sha-256}
+            - {name: POOL_MODE, value: transaction}
+            - {name: MAX_CLIENT_CONN, value: "5000"}
+            # per PgBouncer pod: 2 pods x 60 = 120 server connections for the whole API tier
+            - {name: DEFAULT_POOL_SIZE, value: "60"}
+            - {name: RESERVE_POOL_SIZE, value: "10"}
+            - {name: RESERVE_POOL_TIMEOUT, value: "2"}
+            - {name: MAX_PREPARED_STATEMENTS, value: "200"}
+            - {name: QUERY_WAIT_TIMEOUT, value: "5"}
+            - {name: SERVER_IDLE_TIMEOUT, value: "300"}
+            - {name: SERVER_RESET_QUERY, value: ""}
+            - {name: IGNORE_STARTUP_PARAMETERS, value: extra_float_digits}
+          # Let in-flight transactions finish before the pod leaves the Service.
+          lifecycle:
+            preStop: {exec: {command: ["sh", "-c", "sleep 10"]}}
+          readinessProbe:
+            tcpSocket: {port: postgres}
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: postgres}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 250m, memory: 64Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/pgbouncer}  # the entrypoint writes pgbouncer.ini here
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        - name: tmp
+          emptyDir: {sizeLimit: 1Gi}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: media-pgbouncer
+  namespace: scalable-media
+spec:
+  selector: {app: media-pgbouncer}
+  ports: [{name: postgres, port: 5432, targetPort: postgres}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: media-pgbouncer
+  namespace: scalable-media
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: media-pgbouncer}}

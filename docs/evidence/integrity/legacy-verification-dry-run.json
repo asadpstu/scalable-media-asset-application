@@ -1,0 +1,39 @@
+{
+  "dry_run": true,
+  "examined": 1801,
+  "verified": 90,
+  "baselined": 1707,
+  "mismatched": 0,
+  "missing": 4,
+  "foreign_key": 0,
+  "transient": 0,
+  "skipped_in_progress": 0,
+  "manual_investigation": [
+    {
+      "asset_id": "3d2e7aa1-a555-4ba2-86e5-844a38750db4",
+      "tenant_id": "7a350347-f4ee-4cd7-9ff8-2332cf8eb366",
+      "outcome": "missing",
+      "reason": "object not found in storage"
+    },
+    {
+      "asset_id": "5e02c208-2b83-4fd5-9cf6-4b5d2b30ec23",
+      "tenant_id": "7a350347-f4ee-4cd7-9ff8-2332cf8eb366",
+      "outcome": "missing",
+      "reason": "object not found in storage"
+    },
+    {
+      "asset_id": "86646aba-4d3c-4852-99a4-8dc5338aae06",
+      "tenant_id": "43d6970d-2f80-491a-a158-81597e0f25e2",
+      "outcome": "missing",
+      "reason": "object not found in storage"
+    },
+    {
+      "asset_id": "9800fad1-d94c-49be-aeaf-9bf670db0412",
+      "tenant_id": "9125ba0a-4a3a-42cd-9429-07210d373344",
+      "outcome": "missing",
+      "reason": "object not found in storage"
+    }
+  ],
+  "started_at": "2026-12-12T07:39:17.534923+00:00",
+  "finished_at": "2026-12-12T07:39:20.021764+00:00"
+}

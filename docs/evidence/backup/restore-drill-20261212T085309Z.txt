@@ -1,0 +1,17 @@
+scripts/db-backup.sh on the Compose stack, 2026-12-12 08:53 UTC (PostgreSQL 16, live stack, quiet)
+
+dumping to backups/20261212T085309Z.dump
+restore drill into restore_drill_20261212t085309z
+table counts (live at dump end | restored):
+tenants=5|tenants=5
+users=5|users=5
+assets=1970|assets=1970
+transformations=1540|transformations=1540
+transformation_inputs=1595|transformation_inputs=1595
+transformation_outputs=1562|transformation_outputs=1562
+lineage_closure=3850|lineage_closure=3850
+pipeline_executions=138|pipeline_executions=138
+backup verified: backups/20261212T085309Z.dump (1.7M)
+
+Afterwards: 0 databases named restore_drill% remain (the drill database is always dropped).
+The dump itself is not committed (backups/ is git-ignored): it holds tenant data.

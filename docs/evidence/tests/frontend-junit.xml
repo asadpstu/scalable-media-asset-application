@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="71" failures="0" errors="0" time="5.28482158">
+    <testsuite name="src/app/Shell.test.tsx" timestamp="2026-12-12T14:28:40.535Z" hostname="Asads-MacBook-Pro.local" tests="7" failures="0" errors="0" skipped="0" time="0.80886725">
+        <testcase classname="src/app/Shell.test.tsx" name="app shell &gt; navigates from the sidebar and keeps the breadcrumb and title in step" time="0.320281917">
+        </testcase>
+        <testcase classname="src/app/Shell.test.tsx" name="app shell &gt; shows an entity breadcrumb for deep links and links back to the list" time="0.093640042">
+        </testcase>
+        <testcase classname="src/app/Shell.test.tsx" name="app shell &gt; collapses the sidebar to a rail and remembers it" time="0.097192292">
+        </testcase>
+        <testcase classname="src/app/Shell.test.tsx" name="app shell &gt; opens the account menu from the keyboard and returns focus on Escape" time="0.090226333">
+        </testcase>
+        <testcase classname="src/app/Shell.test.tsx" name="app shell &gt; toggles the theme from the top bar and the account menu" time="0.076043084">
+        </testcase>
+        <testcase classname="src/app/Shell.test.tsx" name="app shell &gt; opens the command palette with Ctrl+K and jumps to a page" time="0.087239916">
+        </testcase>
+        <testcase classname="src/app/Shell.test.tsx" name="app shell &gt; offers sign out everywhere from the account menu" time="0.042244333">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/features/account/AccountPage.test.tsx" timestamp="2026-12-12T14:28:40.536Z" hostname="Asads-MacBook-Pro.local" tests="5" failures="0" errors="0" skipped="0" time="1.093175666">
+        <testcase classname="src/features/account/AccountPage.test.tsx" name="account &amp; security &gt; describes devices from their user agent" time="0.003861875">
+        </testcase>
+        <testcase classname="src/features/account/AccountPage.test.tsx" name="account &amp; security &gt; lists sessions with this device first and signs out another one" time="0.187439042">
+        </testcase>
+        <testcase classname="src/features/account/AccountPage.test.tsx" name="account &amp; security &gt; validates the password form before sending anything" time="0.471435375">
+        </testcase>
+        <testcase classname="src/features/account/AccountPage.test.tsx" name="account &amp; security &gt; changes the password, adopts the new token and reports server errors" time="0.356243417">
+        </testcase>
+        <testcase classname="src/features/account/AccountPage.test.tsx" name="account &amp; security &gt; confirms before signing out everywhere" time="0.072479958">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/features/admin/WorkspaceUsersDrawer.test.tsx" timestamp="2026-12-12T14:28:40.536Z" hostname="Asads-MacBook-Pro.local" tests="2" failures="0" errors="0" skipped="0" time="0.208503458">
+        <testcase classname="src/features/admin/WorkspaceUsersDrawer.test.tsx" name="workspace users &gt; disables a user only after confirmation, never the administrator themself" time="0.155902917">
+        </testcase>
+        <testcase classname="src/features/admin/WorkspaceUsersDrawer.test.tsx" name="workspace users &gt; re-enables a disabled user directly and closes with Escape" time="0.049817083">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/features/assets/AssetsPage.test.tsx" timestamp="2026-12-12T14:28:40.536Z" hostname="Asads-MacBook-Pro.local" tests="7" failures="0" errors="0" skipped="0" time="1.120629833">
+        <testcase classname="src/features/assets/AssetsPage.test.tsx" name="asset browser &gt; lists assets with an accurate result count" time="0.123150833">
+        </testcase>
+        <testcase classname="src/features/assets/AssetsPage.test.tsx" name="asset browser &gt; filters by status and sorts, sending exactly that to the API" time="0.348854666">
+        </testcase>
+        <testcase classname="src/features/assets/AssetsPage.test.tsx" name="asset browser &gt; debounces typing into one request with the parsed metadata filter" time="0.443568709">
+        </testcase>
+        <testcase classname="src/features/assets/AssetsPage.test.tsx" name="asset browser &gt; shows the empty state, and a different one when filters hide everything" time="0.039297916">
+        </testcase>
+        <testcase classname="src/features/assets/AssetsPage.test.tsx" name="asset browser &gt; shows an error with a working retry" time="0.023324667">
+        </testcase>
+        <testcase classname="src/features/assets/AssetsPage.test.tsx" name="asset browser &gt; selects assets for bulk actions and confirms a bulk delete" time="0.076045334">
+        </testcase>
+        <testcase classname="src/features/assets/AssetsPage.test.tsx" name="asset browser &gt; keeps failed bulk items selected and says why" time="0.064829167">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/features/lineage/LineageTree.test.tsx" timestamp="2026-12-12T14:28:40.537Z" hostname="Asads-MacBook-Pro.local" tests="3" failures="0" errors="0" skipped="0" time="0.491851208">
+        <testcase classname="src/features/lineage/LineageTree.test.tsx" name="lineage tree view &gt; exposes two labelled ARIA trees with levels and positions" time="0.096315375">
+        </testcase>
+        <testcase classname="src/features/lineage/LineageTree.test.tsx" name="lineage tree view &gt; supports the tree keyboard model with a single tab stop" time="0.120786667">
+            <system-err>
+Warning: An update to TreeSection inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() =&gt; {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you&apos;re testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at TreeSection (/Users/asadzaman/Desktop/scalable-media-asset-application/frontend/src/features/lineage/LineageTree.tsx:119:24)
+    at div
+    at div
+    at section
+    at Card (/Users/asadzaman/Desktop/scalable-media-asset-application/frontend/src/shared/ui/Layout.tsx:12:17)
+    at LineageTree (/Users/asadzaman/Desktop/scalable-media-asset-application/frontend/src/features/lineage/LineageTree.tsx:20:24)
+
+            </system-err>
+        </testcase>
+        <testcase classname="src/features/lineage/LineageTree.test.tsx" name="lineage tree view &gt; search filters to matches, opens their path and announces the count" time="0.273107334">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/features/lineage/model.test.ts" timestamp="2026-12-12T14:28:40.537Z" hostname="Asads-MacBook-Pro.local" tests="4" failures="0" errors="0" skipped="0" time="0.011097333">
+        <testcase classname="src/features/lineage/model.test.ts" name="lineage model &gt; places nodes in columns by the server&apos;s signed depth" time="0.006640917">
+        </testcase>
+        <testcase classname="src/features/lineage/model.test.ts" name="lineage model &gt; groups sibling outputs of the same kind" time="0.000213708">
+        </testcase>
+        <testcase classname="src/features/lineage/model.test.ts" name="lineage model &gt; falls back to walking edges when depth is missing" time="0.0001125">
+        </testcase>
+        <testcase classname="src/features/lineage/model.test.ts" name="lineage model &gt; finds direct neighbours in each direction" time="0.000386458">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/features/lineage/treeModel.test.ts" timestamp="2026-12-12T14:28:40.537Z" hostname="Asads-MacBook-Pro.local" tests="4" failures="0" errors="0" skipped="0" time="0.013116167">
+        <testcase classname="src/features/lineage/treeModel.test.ts" name="lineage tree &gt; builds descendants with one item per path through a diamond" time="0.009586459">
+        </testcase>
+        <testcase classname="src/features/lineage/treeModel.test.ts" name="lineage tree &gt; builds ancestors upward and ignores cycles" time="0.000245125">
+        </testcase>
+        <testcase classname="src/features/lineage/treeModel.test.ts" name="lineage tree &gt; flattens only expanded branches with ARIA positions" time="0.000341708">
+        </testcase>
+        <testcase classname="src/features/lineage/treeModel.test.ts" name="lineage tree &gt; search keeps matches with their path and expands it" time="0.0002885">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/features/pipelines/PipelinesPage.test.tsx" timestamp="2026-12-12T14:28:40.537Z" hostname="Asads-MacBook-Pro.local" tests="4" failures="0" errors="0" skipped="0" time="0.516615292">
+        <testcase classname="src/features/pipelines/PipelinesPage.test.tsx" name="processing center &gt; lists runs with live counts and filters by status" time="0.24214925">
+        </testcase>
+        <testcase classname="src/features/pipelines/PipelinesPage.test.tsx" name="processing center &gt; opens a run in the detail pane" time="0.136127458">
+        </testcase>
+        <testcase classname="src/features/pipelines/PipelinesPage.test.tsx" name="processing center &gt; refreshes the selected run when its live events arrive" time="0.104625625">
+        </testcase>
+        <testcase classname="src/features/pipelines/PipelinesPage.test.tsx" name="processing center &gt; shows a clear error when a run does not exist" time="0.030904875">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/features/uploads/UploadPage.test.tsx" timestamp="2026-12-12T14:28:40.538Z" hostname="Asads-MacBook-Pro.local" tests="4" failures="0" errors="0" skipped="0" time="0.8314445">
+        <testcase classname="src/features/uploads/UploadPage.test.tsx" name="guided multi-file upload &gt; adapts the processing options to the kinds of files chosen" time="0.345185125">
+        </testcase>
+        <testcase classname="src/features/uploads/UploadPage.test.tsx" name="guided multi-file upload &gt; refuses empty files and skips duplicates" time="0.11915625">
+        </testcase>
+        <testcase classname="src/features/uploads/UploadPage.test.tsx" name="guided multi-file upload &gt; keeps batch tags collapsed until asked for, and never hides a tag that blocks the upload" time="0.196445709">
+        </testcase>
+        <testcase classname="src/features/uploads/UploadPage.test.tsx" name="guided multi-file upload &gt; sends each file with the options of its kind and the shared tags" time="0.167390625">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/features/uploads/multipartUpload.test.ts" timestamp="2026-12-12T14:28:40.538Z" hostname="Asads-MacBook-Pro.local" tests="6" failures="0" errors="0" skipped="0" time="0.005497791">
+        <testcase classname="src/features/uploads/multipartUpload.test.ts" name="multipart helpers &gt; computes missing parts and byte ranges" time="0.001253084">
+        </testcase>
+        <testcase classname="src/features/uploads/multipartUpload.test.ts" name="multipart helpers &gt; scales concurrency with size within the CPU budget" time="0.00021175">
+        </testcase>
+        <testcase classname="src/features/uploads/multipartUpload.test.ts" name="MultipartUpload &gt; uploads only the parts the server does not have (resume)" time="0.000686917">
+        </testcase>
+        <testcase classname="src/features/uploads/multipartUpload.test.ts" name="MultipartUpload &gt; retries a transient part failure" time="0.000574292">
+        </testcase>
+        <testcase classname="src/features/uploads/multipartUpload.test.ts" name="MultipartUpload &gt; fails after max attempts without leaving siblings running" time="0.000730625">
+        </testcase>
+        <testcase classname="src/features/uploads/multipartUpload.test.ts" name="MultipartUpload &gt; pauses with UploadPaused" time="0.000312">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/features/uploads/uploadPlan.test.ts" timestamp="2026-12-12T14:28:40.538Z" hostname="Asads-MacBook-Pro.local" tests="5" failures="0" errors="0" skipped="0" time="0.008286416">
+        <testcase classname="src/features/uploads/uploadPlan.test.ts" name="upload plan &gt; detects the kind and a sensible asset type per file" time="0.001375375">
+        </testcase>
+        <testcase classname="src/features/uploads/uploadPlan.test.ts" name="upload plan &gt; flags empty and oversized files and skips exact duplicates" time="0.002099042">
+        </testcase>
+        <testcase classname="src/features/uploads/uploadPlan.test.ts" name="upload plan &gt; caps a batch at MAX_FILES" time="0.000644334">
+        </testcase>
+        <testcase classname="src/features/uploads/uploadPlan.test.ts" name="upload plan &gt; only offers processing for media" time="0.000573584">
+        </testcase>
+        <testcase classname="src/features/uploads/uploadPlan.test.ts" name="upload plan &gt; sends video options only for fully processed videos" time="0.001063792">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/shared/api/client.test.ts" timestamp="2026-12-12T14:28:40.538Z" hostname="Asads-MacBook-Pro.local" tests="7" failures="0" errors="0" skipped="0" time="0.058850458">
+        <testcase classname="src/shared/api/client.test.ts" name="retryDelayMs &gt; honours Retry-After seconds, capped at 30 s" time="0.002718125">
+        </testcase>
+        <testcase classname="src/shared/api/client.test.ts" name="retryDelayMs &gt; uses jittered exponential backoff otherwise" time="0.000666708">
+        </testcase>
+        <testcase classname="src/shared/api/client.test.ts" name="ApiError &gt; exposes RFC 9457 problem fields" time="0.000523667">
+        </testcase>
+        <testcase classname="src/shared/api/client.test.ts" name="ApiError &gt; formats the first field error" time="0.000558292">
+        </testcase>
+        <testcase classname="src/shared/api/client.test.ts" name="token refresh on 401 &gt; refreshes once for concurrent 401s and retries each call with the new token" time="0.047923917">
+        </testcase>
+        <testcase classname="src/shared/api/client.test.ts" name="token refresh on 401 &gt; signs out when the refresh fails" time="0.001640125">
+        </testcase>
+        <testcase classname="src/shared/api/client.test.ts" name="token refresh on 401 &gt; never refreshes for anonymous or opted-out calls" time="0.001948333">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/shared/lib/batch.test.ts" timestamp="2026-12-12T14:28:40.539Z" hostname="Asads-MacBook-Pro.local" tests="3" failures="0" errors="0" skipped="0" time="0.003562667">
+        <testcase classname="src/shared/lib/batch.test.ts" name="runBatch &gt; never exceeds the concurrency limit and reports every failure" time="0.001499208">
+        </testcase>
+        <testcase classname="src/shared/lib/batch.test.ts" name="runBatch &gt; handles an empty list" time="0.000193292">
+        </testcase>
+        <testcase classname="src/shared/lib/batch.test.ts" name="toCsv &gt; quotes fields, escapes quotes and neutralises formulas" time="0.000153333">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/shared/lib/metadata.test.ts" timestamp="2026-12-12T14:28:40.539Z" hostname="Asads-MacBook-Pro.local" tests="4" failures="0" errors="0" skipped="0" time="0.00381475">
+        <testcase classname="src/shared/lib/metadata.test.ts" name="parseSearch &gt; separates metadata filters from free text" time="0.001366417">
+        </testcase>
+        <testcase classname="src/shared/lib/metadata.test.ts" name="parseSearch &gt; supports quoted values and typed values" time="0.000206459">
+        </testcase>
+        <testcase classname="src/shared/lib/metadata.test.ts" name="parseSearch &gt; leaves plain text alone" time="0.000140708">
+        </testcase>
+        <testcase classname="src/shared/lib/metadata.test.ts" name="coerceMetadataValue &gt; keeps long digit strings as text" time="0.000207083">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/shared/lib/routing.test.ts" timestamp="2026-12-12T14:28:40.539Z" hostname="Asads-MacBook-Pro.local" tests="2" failures="0" errors="0" skipped="0" time="0.003117708">
+        <testcase classname="src/shared/lib/routing.test.ts" name="hash routes &gt; round-trips deep links" time="0.001410667">
+        </testcase>
+        <testcase classname="src/shared/lib/routing.test.ts" name="hash routes &gt; falls back to the overview for unknown pages" time="0.000286">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/shared/lib/sse.test.ts" timestamp="2026-12-12T14:28:40.539Z" hostname="Asads-MacBook-Pro.local" tests="2" failures="0" errors="0" skipped="0" time="0.006132125">
+        <testcase classname="src/shared/lib/sse.test.ts" name="SseParser &gt; parses events split across chunks and ignores keep-alives" time="0.002270709">
+        </testcase>
+        <testcase classname="src/shared/lib/sse.test.ts" name="SseParser &gt; joins multi-line data and normalizes CRLF" time="0.000204125">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/shared/ui/Toast.test.tsx" timestamp="2026-12-12T14:28:40.539Z" hostname="Asads-MacBook-Pro.local" tests="2" failures="0" errors="0" skipped="0" time="0.100258958">
+        <testcase classname="src/shared/ui/Toast.test.tsx" name="ToastProvider &gt; reserves room for open notifications so they never hide a focused control (WCAG 2.4.11)" time="0.094172208">
+        </testcase>
+        <testcase classname="src/shared/ui/Toast.test.tsx" name="ToastProvider &gt; releases the reserved room when it unmounts" time="0.0032425">
+        </testcase>
+    </testsuite>
+</testsuites>

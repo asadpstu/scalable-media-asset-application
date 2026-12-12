@@ -1,123 +1,177 @@
+# Alert rules. Availability alerts use multi-window, multi-burn-rate SLO
+# alerting (Google SRE workbook) against a 99.9% target: error budget 0.1%.
 groups:
-  - name: scalable-media-asset-server
+  - name: media-slo-recording
+    interval: 30s
     rules:
-      - alert: MediaApiUnavailable
-        expr: up{job="media-api"} == 0
+      - record: media:http_requests:rate5m
+        expr: sum(rate(media_server_http_requests_total{route!~"/health.*|/metrics"}[5m]))
+      - record: media:http_errors:ratio_rate5m
+        expr: >-
+          (sum(rate(media_server_http_requests_total{route!~"/health.*|/metrics", status=~"5.."}[5m])) or vector(0))
+          / clamp_min(media:http_requests:rate5m, 1e-9)
+      - record: media:http_errors:ratio_rate30m
+        expr: >-
+          (sum(rate(media_server_http_requests_total{route!~"/health.*|/metrics", status=~"5.."}[30m])) or vector(0))
+          / clamp_min(sum(rate(media_server_http_requests_total{route!~"/health.*|/metrics"}[30m])), 1e-9)
+      - record: media:http_errors:ratio_rate1h
+        expr: >-
+          (sum(rate(media_server_http_requests_total{route!~"/health.*|/metrics", status=~"5.."}[1h])) or vector(0))
+          / clamp_min(sum(rate(media_server_http_requests_total{route!~"/health.*|/metrics"}[1h])), 1e-9)
+      - record: media:http_errors:ratio_rate6h
+        expr: >-
+          (sum(rate(media_server_http_requests_total{route!~"/health.*|/metrics", status=~"5.."}[6h])) or vector(0))
+          / clamp_min(sum(rate(media_server_http_requests_total{route!~"/health.*|/metrics"}[6h])), 1e-9)
+      - record: media:http_latency_p99:5m
+        expr: histogram_quantile(0.99, sum by (le, route) (rate(media_server_http_request_duration_seconds_bucket[5m])))
+
+  - name: media-api
+    rules:
+      - alert: ErrorBudgetFastBurn
+        # 14.4x burn: 2% of a 30-day budget in 1 hour
+        expr: media:http_errors:ratio_rate1h > (14.4 * 0.001) and media:http_errors:ratio_rate5m > (14.4 * 0.001)
         for: 2m
         labels: {severity: critical, service: api}
         annotations:
-          summary: Media API is unavailable
-          description: Prometheus has failed to scrape the backend for two minutes.
+          summary: API is burning the 99.9% error budget fast
+          description: 5xx ratio {{ $value | humanizePercentage }} over 1h; the monthly budget is gone in ~2 days at this rate.
+          runbook: docs/OBSERVABILITY.md#error-budget-burn
+
+      - alert: ErrorBudgetSlowBurn
+        expr: media:http_errors:ratio_rate6h > (6 * 0.001) and media:http_errors:ratio_rate30m > (6 * 0.001)
+        for: 15m
+        labels: {severity: warning, service: api}
+        annotations:
+          summary: API error budget burning steadily
+          description: 6x burn sustained over 6h.
+          runbook: docs/OBSERVABILITY.md#error-budget-burn
 
       - alert: MediaApiReplicaBudgetLow
         expr: sum(up{job="media-api"}) < 2
         for: 2m
         labels: {severity: critical, service: api}
         annotations:
-          summary: Fewer than two API replicas are available
-          description: The local redundancy budget is exhausted; production traffic should be drained or scaled immediately.
+          summary: Fewer than two API replicas are scrapeable
+          runbook: docs/OBSERVABILITY.md#api-replicas-down
+          description: Redundancy is exhausted; one more failure is a full outage.
+
+      - alert: MetadataReadLatencyHigh
+        expr: media:http_latency_p99:5m{route="/api/v1/assets/{asset_id}"} > 0.25
+        for: 10m
+        labels: {severity: warning, service: api}
+        annotations:
+          summary: Asset metadata p99 above 250 ms
+          runbook: docs/OBSERVABILITY.md#latency
+          description: Check cache hit ratio and database pool saturation.
+
+      - alert: LoadShedding
+        expr: sum(rate(media_server_http_load_shed_total[5m])) > 1
+        for: 5m
+        labels: {severity: warning, service: api}
+        annotations:
+          summary: Replicas are shedding load (503)
+          runbook: docs/OBSERVABILITY.md#load-shedding
+          description: Replica concurrency ceiling reached; scale API replicas or investigate slow dependencies.
+
+  - name: media-dependencies
+    rules:
+      - alert: DependencyUnhealthy
+        expr: min by (dependency) (media_server_dependency_healthy) == 0
+        for: 2m
+        labels: {severity: warning, service: dependencies}
+        annotations:
+          summary: "{{ $labels.dependency }} readiness check failing"
+          runbook: docs/OBSERVABILITY.md#dependency-unhealthy
+          description: Features depending on it are degraded (search falls back to PostgreSQL; cache falls back to local).
+
+      - alert: StorageCircuitOpen
+        expr: max(media_server_storage_circuit_open) == 1
+        for: 1m
+        labels: {severity: critical, service: storage}
+        annotations:
+          summary: Object storage circuit breaker is open
+          runbook: docs/OBSERVABILITY.md#dependency-unhealthy
+          description: S3 calls are failing fast; uploads, delivery and processing are impaired.
 
       - alert: DatabasePoolSaturation
-        expr: >-
-          max(media_server_db_pool_checked_out)
-          / clamp_min(max(media_server_db_pool_capacity), 1)
-          >= 0.85
+        expr: max(media_server_db_pool_checked_out) / clamp_min(max(media_server_db_pool_capacity), 1) >= 0.85
         for: 5m
         labels: {severity: warning, service: database}
         annotations:
           summary: API database pool is close to saturation
-          description: Checked-out connections are approaching the configured per-replica pool budget.
+          runbook: docs/OBSERVABILITY.md#database-pressure
+          description: Requests will start waiting on connections (and fail with 503 after the pool timeout).
 
-      - alert: ObjectStorageDependencyDown
-        expr: min(media_server_dependency_healthy{dependency="object_storage"}) == 0
-        for: 5m
-        labels: {severity: warning, service: object-storage}
-        annotations:
-          summary: Object storage is degraded
-          description: Metadata and lineage remain available, but upload and media delivery capabilities are degraded.
-
-      - alert: MediaApiHighErrorRate
-        expr: >-
-          sum(rate(media_server_http_requests_total{status=~"5.."}[5m]))
-          /
-          clamp_min(sum(rate(media_server_http_requests_total[5m])), 0.001)
-          > 0.01
-        for: 5m
-        labels: {severity: critical, service: api}
-        annotations:
-          summary: API 5xx error rate exceeds 1%
-          description: The rolling five-minute server error ratio is above the SLA threshold.
-
-      - alert: MediaApiP95LatencyHigh
-        expr: >-
-          histogram_quantile(0.95,
-            sum by (le) (rate(media_server_http_request_duration_seconds_bucket[5m])))
-          > 0.3
+      - alert: SlowQueries
+        expr: sum(rate(media_server_db_slow_queries_total[5m])) > 1
         for: 10m
-        labels: {severity: warning, service: api}
+        labels: {severity: warning, service: database}
         annotations:
-          summary: API p95 latency exceeds 300ms
-          description: Interactive metadata APIs are outside the target latency budget.
+          summary: Sustained slow SQL statements
+          runbook: docs/OBSERVABILITY.md#database-pressure
+          description: Inspect pg_stat_statements; see docs/DATABASE_DESIGN.md for expected plans.
 
-      - alert: ObjectStorageErrors
-        expr: >-
-          sum(rate(media_server_storage_operations_total{result="error"}[5m]))
-          /
-          clamp_min(sum(rate(media_server_storage_operations_total[5m])), 0.001)
-          > 0.01
-        for: 5m
-        labels: {severity: critical, service: object-storage}
-        annotations:
-          summary: Object storage error ratio exceeds 1%
-          description: Upload or delivery operations are failing at a sustained rate.
-
-      - alert: SearchBackendErrors
-        expr: sum(rate(media_server_search_operations_total{result="error"}[5m])) > 0.1
-        for: 10m
-        labels: {severity: warning, service: search}
-        annotations:
-          summary: Search backend errors detected
-          description: PostgreSQL fallback should keep basic search available while OpenSearch is investigated.
-
-      - alert: MediaPipelineFailures
-        expr: increase(media_server_pipeline_executions_total{status="failed"}[15m]) >= 3
-        for: 1m
-        labels: {severity: warning, service: workers}
-        annotations:
-          summary: Repeated media pipeline failures
-          description: At least three pipeline executions failed in fifteen minutes.
-
-      - alert: MediaPipelineStageP95Slow
-        expr: >-
-          histogram_quantile(0.95,
-            sum by (le, stage) (rate(media_server_pipeline_stage_duration_seconds_bucket{status="completed"}[15m])))
-          > 60
-        for: 15m
-        labels: {severity: warning, service: workers}
-        annotations:
-          summary: A media pipeline stage is slow
-          description: One or more stages have a p95 duration above 60 seconds.
-      - alert: DenseFrameExtractionRejected
-        expr: increase(media_server_frame_extraction_rejections_total[15m]) > 0
-        for: 1m
-        labels: {severity: warning, service: workers}
-        annotations:
-          summary: A dense frame extraction request was rejected
-          description: The requested policy exceeded a workspace frame or duration guard. Review the interval and quota before retrying.
-
-      - alert: PipelineDispatchBacklog
-        expr: max(media_server_outbox_oldest_age_seconds) > 60
+  - name: media-pipelines
+    rules:
+      - alert: OutboxRelayLagging
+        expr: max(media_server_outbox_oldest_age_seconds) > 120
         for: 5m
         labels: {severity: critical, service: dispatcher}
         annotations:
-          summary: Durable pipeline dispatch is delayed
-          description: The oldest committed outbox event has waited more than one minute, indicating broker, dispatcher, or search-projection degradation.
+          summary: Outbox events are not being dispatched
+          runbook: docs/OBSERVABILITY.md#outbox
+          description: Oldest pending event is {{ $value | humanizeDuration }} old; check the dispatcher and the broker.
 
-      - alert: PipelineQueueGrowing
-        expr: max(media_server_pipeline_queued) > 100
+      - alert: OutboxDeadEvents
+        expr: max(media_server_outbox_dead_events) > 0
+        for: 1m
+        labels: {severity: warning, service: dispatcher}
+        annotations:
+          summary: Outbox events exhausted their retries
+          runbook: docs/OBSERVABILITY.md#outbox
+          description: Inspect last_error and replay with `python -m app.cli replay-outbox`.
+
+      - alert: PipelineDeadLetters
+        expr: sum(increase(media_server_pipeline_dead_lettered_total[15m])) > 0
+        labels: {severity: warning, service: workers}
+        annotations:
+          summary: Pipelines were dead-lettered
+          runbook: docs/OBSERVABILITY.md#pipelines
+          description: Transient failures exhausted retries; executions can be retried from the console.
+
+      - alert: QueueBacklogGrowing
+        expr: max by (queue) (media_server_queue_depth) > 500 and deriv(max by (queue) (media_server_queue_depth)[10m:1m]) > 0
         for: 10m
         labels: {severity: warning, service: workers}
         annotations:
-          summary: Media pipeline queue is growing
-          description: More than 100 executions are queued or retrying. Scale normal or large-media workers and inspect tenant-heavy workloads.
+          summary: "Queue {{ $labels.queue }} backlog is growing"
+          runbook: docs/OBSERVABILITY.md#pipelines
+          description: Scale workers for this queue or check for a stuck tenant.
 
+      - alert: StaleExecutionsReaped
+        expr: sum(increase(media_server_reaper_requeued_total[15m])) > 3
+        labels: {severity: warning, service: workers}
+        annotations:
+          summary: Workers are dying mid-execution
+          runbook: docs/OBSERVABILITY.md#pipelines
+          description: The reaper re-queued executions whose heartbeat stopped (OOM kills, node loss).
+
+  - name: media-tenancy
+    rules:
+      - alert: TenantHeavilyRateLimited
+        expr: sum by (tenant) (rate(media_server_tenant_rejections_total[5m])) > 50
+        for: 10m
+        labels: {severity: info, service: tenancy}
+        annotations:
+          summary: "Tenant {{ $labels.tenant }} is being rate limited heavily"
+          runbook: docs/OBSERVABILITY.md#tenants
+          description: Expected for abusive clients; consider throttle/suspend via the admin API if it threatens shared capacity.
+
+      - alert: TenantSuspended
+        expr: max(media_server_tenants_throttled) > 0
+        for: 1m
+        labels: {severity: info, service: tenancy}
+        annotations:
+          summary: One or more tenants are throttled or suspended
+          runbook: docs/OBSERVABILITY.md#tenants
+          description: See /api/v1/admin/tenants for the reason and expiry.
