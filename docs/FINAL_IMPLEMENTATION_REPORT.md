@@ -202,7 +202,7 @@ This round closed the remaining production-readiness gaps (backend) and rebuilt 
 
 | Check | Result |
 |---|---|
-| Backend tests (real PostgreSQL 16, Redis, MinIO, FFmpeg) | **170 passed, 0 failed, 0 skipped** (`evidence/tests/backend-junit.xml`) |
+| Backend tests (real PostgreSQL 16, Redis, MinIO, FFmpeg) | **184 passed, 0 failed, 0 skipped** (`evidence/tests/backend-junit.xml`) |
 | ruff · mypy | clean · clean |
 | Migrations 0011 → 0012: up, down, up, `alembic check` | no drift |
 | Frontend tsc · ESLint · Vitest · production build | clean · 0 warnings · **71 passed** · pass |
@@ -247,7 +247,7 @@ This round closed the remaining production-readiness gaps (backend) and rebuilt 
 | Backend | 20 | 18 | All P1/P2 items closed with tests. The chaos run exposed a real job-loss bug late (now fixed and re-verified); the stale-image gap was caught by end-to-end tests, not by deployment checks |
 | Database and lineage | 20 | 18 | Closure-table lineage, keyset sorting, concurrent-safe writes, integrity audit, a verified backup drill; no PITR exercise, no partitioning of event tables |
 | Security | 15 | 13 | Rotating refresh tokens with reuse detection, CSRF guard, strict CSP, SBOM/signing/provenance gates, ZAP clean; no MFA, DAST not in CI, release signing never run for real |
-| QA | 15 | 13 | 170 + 71 + 30 tests, chaos, ladder, accessibility scans, all with recorded evidence; admin end to end skipped here, Chromium only, no manual screen-reader audit |
+| QA | 15 | 13 | 184 + 71 + 30 tests, chaos, ladder, accessibility scans, all with recorded evidence; admin end to end skipped here, Chromium only, no manual screen-reader audit |
 | Infrastructure | 10 | 6 | Compose and Kubernetes manifests, digest-pinned and verified deploys, backup drill; the throughput target is **not met** on available hardware |
 | **Total** | **100** | **86** | |
 
@@ -256,7 +256,7 @@ The biggest single gap is demonstrated throughput. It cannot be closed honestly 
 ## How to run
 ```bash
 make env && make up        # http://localhost:3000
-make test                  # backend (170)
+make test                  # backend (184)
 make frontend-check        # frontend (71) + build
 make e2e                   # end-to-end + accessibility (leave 5 min between runs)
 python3 tests/chaos/chaos.py

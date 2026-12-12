@@ -9,7 +9,7 @@ Raw outputs behind the numbers in [SCALABILITY.md](../SCALABILITY.md) and [TESTI
 ## Test reports (`tests/`)
 | File | What | Reproduce |
 |---|---|---|
-| `backend-junit.xml` | 170 backend tests (43 unit, 127 integration against PostgreSQL 16, Redis 7.4, MinIO and FFmpeg), 0 failed, 0 skipped | `docker compose -f docker-compose.test.yml run --rm backend-tests pytest --junitxml=…` |
+| `backend-junit.xml` | 184 backend tests (57 unit, 127 integration against PostgreSQL 16, Redis 7.4, MinIO and FFmpeg), 0 failed, 0 skipped | `docker compose -f docker-compose.test.yml run --rm backend-tests pytest --junitxml=…` |
 | `frontend-junit.xml` | 71 Vitest tests in 17 files, 0 failed | `cd frontend && npx vitest run --reporter=junit` |
 | `e2e-junit.xml` | 30 Playwright tests against the live stack (Chromium): 29 passed, 1 skipped (platform administration; needs platform-admin credentials) | `make e2e` |
 

@@ -7,9 +7,12 @@ check-manifests RENDERED.yaml [--allowed-registry ghcr.io/owner]
     ``@sha256:<64 hex>`` digest, come from an allowed registry, and not be a
     placeholder (``example``, ``REPLACE``, ``REGISTRY_NOT_CONFIGURED``, ``localhost``,
     ``:latest``, no registry at all).
-check-vulns TRIVY.json [--max-high-fixable 0]
+check-vulns TRIVY.json [--max-high-fixable 0] [--exceptions EXCEPTIONS.json]
     No CRITICAL vulnerability at all, and at most N HIGH ones that have a fixed version.
     HIGH findings without any fix are reported but allowed: there is nothing to upgrade to.
+    A reviewed exception can accept one finding (exact CVE and package) only while no fix
+    exists; it needs a reason, a mitigation and an expiry at most 90 days ahead. Expired or
+    malformed exceptions fail the gate; one whose finding has a fix no longer applies.
 check-workflows WORKFLOW.yml [WORKFLOW.yml ...]
     Every third-party action is pinned to a full 40-character commit SHA (tags can be
     moved), every workflow declares top-level ``permissions`` (least privilege), and no
@@ -25,6 +28,7 @@ import json
 import re
 import sys
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 PLACEHOLDERS = ("example", "replace", "registry_not_configured", "changeme", "placeholder", "localhost", "127.0.0.1")
@@ -64,8 +68,47 @@ def check_manifests(text: str, allowed: tuple[str, ...] = DEFAULT_ALLOWED) -> Re
     return result
 
 
-def check_vulns(report: dict, max_high_fixable: int = 0) -> Result:
+MAX_EXCEPTION_DAYS = 90
+EXCEPTION_FIELDS = ("id", "package", "reason", "mitigation", "expires")
+
+
+def load_exceptions(document: dict, today: date, result: Result) -> dict[tuple[str, str], dict]:
+    """Validate reviewed exceptions; invalid or expired ones become violations, never waivers."""
+    accepted: dict[tuple[str, str], dict] = {}
+    entries = document.get("exceptions")
+    if not isinstance(entries, list):
+        result.violations.append("exceptions file: top-level 'exceptions' must be a list")
+        return accepted
+    for number, entry in enumerate(entries, start=1):
+        label = f"exception #{number}"
+        if not isinstance(entry, dict):
+            result.violations.append(f"{label}: must be an object")
+            continue
+        missing = [name for name in EXCEPTION_FIELDS if not str(entry.get(name) or "").strip()]
+        if missing:
+            result.violations.append(f"{label}: missing {', '.join(missing)}")
+            continue
+        label = f"exception {entry['id']} ({entry['package']})"
+        try:
+            expires = date.fromisoformat(str(entry["expires"]))
+        except ValueError:
+            result.violations.append(f"{label}: expires must be a YYYY-MM-DD date")
+            continue
+        if expires < today:
+            result.violations.append(f"{label}: expired on {expires}; re-review it or remove it")
+            continue
+        if expires > today + timedelta(days=MAX_EXCEPTION_DAYS):
+            result.violations.append(f"{label}: expires {expires}, more than {MAX_EXCEPTION_DAYS} days ahead")
+            continue
+        accepted[(str(entry["id"]), str(entry["package"]))] = entry
+    return accepted
+
+
+def check_vulns(report: dict, max_high_fixable: int = 0, exceptions: dict | None = None,
+                today: date | None = None) -> Result:
     result = Result()
+    accepted = load_exceptions(exceptions, today or date.today(), result) if exceptions is not None else {}
+    used: set[tuple[str, str]] = set()
     critical: list[str] = []
     high_fixable: list[str] = []
     high_unfixed: list[str] = []
@@ -73,6 +116,15 @@ def check_vulns(report: dict, max_high_fixable: int = 0) -> Result:
         for vuln in target.get("Vulnerabilities") or []:
             ident = f"{vuln.get('VulnerabilityID')} in {vuln.get('PkgName')} {vuln.get('InstalledVersion')}"
             severity = (vuln.get("Severity") or "").upper()
+            key = (str(vuln.get("VulnerabilityID")), str(vuln.get("PkgName")))
+            if key in accepted and severity in {"CRITICAL", "HIGH"}:
+                used.add(key)
+                if not vuln.get("FixedVersion"):
+                    result.notes.append(f"{severity}, accepted until {accepted[key]['expires']}: {ident}")
+                    continue
+                result.violations.append(f"{severity}: {ident} has a fix ({vuln.get('FixedVersion')}); "
+                                         "upgrade instead of keeping the exception")
+                continue
             if severity == "CRITICAL":
                 critical.append(ident)
             elif severity == "HIGH":
@@ -82,6 +134,8 @@ def check_vulns(report: dict, max_high_fixable: int = 0) -> Result:
     if len(high_fixable) > max_high_fixable:
         result.violations.extend(f"HIGH with a fix available: {ident}" for ident in high_fixable)
     result.notes.extend(f"HIGH, no fix released yet: {ident}" for ident in high_unfixed)
+    result.notes.extend(f"exception {cve} ({package}) matched nothing; remove it"
+                        for cve, package in sorted(set(accepted) - used))
     if "Results" not in report:
         result.violations.append("not a Trivy JSON report (no Results)")
     return result
@@ -128,6 +182,7 @@ def main(args: list[str]) -> int:
     parser.add_argument("--allowed-registry", action="append", default=[])
     parser.add_argument("--max-high-fixable", type=int, default=0)
     parser.add_argument("--min-packages", type=int, default=20)
+    parser.add_argument("--exceptions", help="reviewed vulnerability exceptions (JSON)")
     options = parser.parse_args(args)
     contents = []
     for path in options.path:
@@ -143,7 +198,11 @@ def main(args: list[str]) -> int:
         allowed = tuple(options.allowed_registry) or DEFAULT_ALLOWED
         result = check_manifests(content, allowed)
     elif options.check == "check-vulns":
-        result = check_vulns(json.loads(content), options.max_high_fixable)
+        exceptions = None
+        if options.exceptions:
+            with open(options.exceptions, encoding="utf-8") as handle:
+                exceptions = json.load(handle)
+        result = check_vulns(json.loads(content), options.max_high_fixable, exceptions)
     else:
         result = check_sbom(json.loads(content), options.min_packages)
     for note in result.notes:

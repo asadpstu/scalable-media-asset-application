@@ -100,7 +100,10 @@ jobs:
           exit-code: "0"   # the policy gate below decides
 
       - name: Gate - no CRITICAL, no fixable HIGH
-        run: python3 backend/app/cli/supply_chain.py check-vulns trivy.json --max-high-fixable 0
+        # reviewed exceptions accept a finding only while no fix exists, for at most 90 days
+        run: >-
+          python3 backend/app/cli/supply_chain.py check-vulns trivy.json --max-high-fixable 0
+          --exceptions backend/security/vulnerability-exceptions.json
 
       - name: SBOM (Syft, SPDX)
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4

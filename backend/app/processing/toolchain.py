@@ -28,8 +28,37 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+# Inputs are always files the worker downloaded to its scratch disk. FFmpeg would otherwise
+# follow URLs found inside a crafted upload (an HLS/DASH playlist, a concat list, a RIST or
+# HTTP reference) and open network connections from the worker: server-side request forgery,
+# and the only route into networked code such as librist's mbedTLS. "file" is all we need.
+INPUT_PROTOCOLS = "file"
+
+
+def restrict_input_protocols(command: list[str]) -> list[str]:
+    """Return ``command`` with every FFmpeg/FFprobe input limited to local files.
+
+    ffprobe takes one input, so the option goes right after the binary. In FFmpeg an input
+    option applies to the next ``-i`` only, so it is inserted before every one of them.
+    """
+    if not command or Path(command[0]).name not in {"ffmpeg", "ffprobe"}:
+        return list(command)
+    if Path(command[0]).name == "ffprobe":
+        return [command[0], "-protocol_whitelist", INPUT_PROTOCOLS, *command[1:]]
+    restricted = [command[0]]
+    for argument in command[1:]:
+        if argument == "-i":
+            restricted.extend(["-protocol_whitelist", INPUT_PROTOCOLS])
+        restricted.append(argument)
+    return restricted
+
+
 def run_media_command(command: list[str], timeout: int = 180) -> subprocess.CompletedProcess[str]:
-    """Run a media command (argv list, no shell) in a supervised process group."""
+    """Run a media command (argv list, no shell) in a supervised process group.
+
+    FFmpeg/FFprobe inputs are always restricted to local files (see INPUT_PROTOCOLS).
+    """
+    command = restrict_input_protocols(command)
     try:
         result = supervised_run(command, timeout)
     except subprocess.TimeoutExpired as exc:

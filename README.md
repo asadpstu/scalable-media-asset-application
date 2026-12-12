@@ -64,7 +64,7 @@ docs/             design documents and measured evidence
 ## Develop and test
 
 ```bash
-make test             # backend unit + integration tests (170) against real services
+make test             # backend unit + integration tests (184) against real services
 make lint typecheck   # ruff + ESLint + tsc, mypy
 make frontend-check   # frontend tests (71) + production build
 make e2e              # Playwright end-to-end + accessibility against the running stack
