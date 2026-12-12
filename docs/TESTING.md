@@ -18,7 +18,7 @@
 
 | Suite | Result |
 |---|---|
-| Backend | **170 passed, 0 failed, 0 skipped**; ruff and mypy clean |
+| Backend | **184 passed, 0 failed, 0 skipped**; ruff and mypy clean |
 | Frontend | **71 passed**; tsc clean; ESLint 0 warnings; production build passes |
 | End-to-end | **29 passed, 1 skipped** (platform administration; needs platform-admin credentials, see below) |
 | Chaos | all 5 scenarios pass after the fix the first run forced (below) |

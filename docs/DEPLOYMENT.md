@@ -79,7 +79,7 @@ One image digest travels from build to production; tags are labels only, and not
 | Stage | What happens | Fails the release when |
 |---|---|---|
 | Build | `docker buildx` pushes `${IMAGE_REGISTRY}/scalable-media-asset-server` **by digest** | `vars.IMAGE_REGISTRY` is unset or a placeholder |
-| Scan | Trivy on that digest → `trivy.json` | any CRITICAL, or any HIGH with a fix available (`app.cli.supply_chain check-vulns`) |
+| Scan | Trivy on that digest → `trivy.json` | any CRITICAL, or any HIGH with a fix available (`app.cli.supply_chain check-vulns`), unless a reviewed exception in `backend/security/vulnerability-exceptions.json` accepts it: one CVE in one package, only while no fix exists, with a reason, a mitigation and an expiry at most 90 days ahead |
 | SBOM | Syft, SPDX JSON → `sbom.spdx.json` | fewer than 50 packages (an empty or truncated SBOM) |
 | Attest | SLSA build provenance and the SBOM, attested to the digest | — |
 | Sign | `cosign sign` keyless (Sigstore, GitHub OIDC) | — |
