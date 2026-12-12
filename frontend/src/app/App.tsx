@@ -1,16 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
-import { Box, ChevronRight, LogOut, Menu, Moon, Search, Sun } from "lucide-react";
-import { AdministrationPage } from "@/features/admin/AdministrationPage";
-import { ArchitecturePage } from "@/features/architecture/ArchitecturePage";
-import { AssetsPage } from "@/features/assets/AssetsPage";
-import { LineagePage } from "@/features/lineage/LineagePage";
-import { OverviewPage } from "@/features/overview/OverviewPage";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
+import { Box, ChevronRight, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun } from "lucide-react";
 import { PipelineEventsProvider, usePipelineEvents } from "@/entities/pipeline/PipelineEvents";
-import { PipelinesPage } from "@/features/pipelines/PipelinesPage";
 import { UploadManagerProvider } from "@/features/uploads/UploadManager";
-import { UploadPage } from "@/features/uploads/UploadPage";
-import { initials } from "@/shared/lib/format";
-import { Button, ErrorBoundary, IconButton, StatusDot, ToastProvider } from "@/shared/ui";
+import { SessionActionsProvider, type SessionActions } from "@/entities/session/SessionActions";
+import { readPreference, writePreference } from "@/shared/lib/preferences";
+import { ErrorBoundary, IconButton, SkeletonRows, StatusDot, ToastProvider } from "@/shared/ui";
 import { AccessScreen } from "./AccessScreen";
 import { ActivityCenter } from "./ActivityCenter";
 import { CommandPalette } from "./CommandPalette";
@@ -19,15 +13,23 @@ import type { PageProps } from "@/entities";
 import { type Page, type Route, useHashRoute } from "@/shared/lib/routing";
 import { useSession } from "./useSession";
 import { useTheme } from "./useTheme";
+import { UserMenu } from "./UserMenu";
+import { entityCrumb } from "./breadcrumbs";
 
-const PAGES: Record<Page, (props: PageProps) => JSX.Element> = {
-  overview: OverviewPage,
-  assets: AssetsPage,
-  upload: UploadPage,
-  lineage: LineagePage,
-  pipelines: PipelinesPage,
-  architecture: ArchitecturePage,
-  administration: AdministrationPage,
+/** Each page is its own chunk: the first load carries only the shell and the page opened. */
+function lazyPage<K extends string>(load: () => Promise<Record<K, ComponentType<PageProps>>>, name: K) {
+  return lazy(() => load().then((module) => ({ default: module[name] })));
+}
+
+const PAGES: Record<Page, ComponentType<PageProps>> = {
+  overview: lazyPage(() => import("@/features/overview/OverviewPage"), "OverviewPage"),
+  assets: lazyPage(() => import("@/features/assets/AssetsPage"), "AssetsPage"),
+  upload: lazyPage(() => import("@/features/uploads/UploadPage"), "UploadPage"),
+  lineage: lazyPage(() => import("@/features/lineage/LineagePage"), "LineagePage"),
+  pipelines: lazyPage(() => import("@/features/pipelines/PipelinesPage"), "PipelinesPage"),
+  architecture: lazyPage(() => import("@/features/architecture/ArchitecturePage"), "ArchitecturePage"),
+  administration: lazyPage(() => import("@/features/admin/AdministrationPage"), "AdministrationPage"),
+  account: lazyPage(() => import("@/features/account/AccountPage"), "AccountPage"),
 };
 
 function LiveIndicator() {
@@ -35,7 +37,7 @@ function LiveIndicator() {
   const tone = connected ? "success" : reconnecting ? "warning" : "neutral";
   const label = connected ? "Live" : reconnecting ? "Reconnecting" : "Offline";
   return (
-    <span className="connection" title={`Live updates: ${label.toLowerCase()}`}>
+    <span className="connection" data-tone={tone} title={`Live updates: ${label.toLowerCase()}`}>
       <StatusDot tone={tone} pulse={connected}>
         <span className="connection__label">{label}</span>
       </StatusDot>
@@ -47,18 +49,29 @@ interface ShellProps {
   token: string;
   user: PageProps["user"];
   signOut: () => void;
+  signOutEverywhere: () => void;
   theme: "light" | "dark";
   toggleTheme: () => void;
 }
 
-function Shell({ token, user, signOut, theme, toggleTheme }: ShellProps) {
+const RAIL_STATES = ["expanded", "collapsed"] as const;
+
+export function Shell({ token, user, signOut, signOutEverywhere, theme, toggleTheme }: ShellProps) {
   const [route, navigate] = useHashRoute();
   const [navOpen, setNavOpen] = useState(false);
+  // Desktop only: a collapsed sidebar becomes an icon rail (remembered per browser).
+  const [rail, setRail] = useState(() => readPreference("sidebar", "expanded", RAIL_STATES) === "collapsed");
+  const toggleRail = () =>
+    setRail((value) => {
+      writePreference("sidebar", value ? "expanded" : "collapsed");
+      return !value;
+    });
   const [paletteOpen, setPaletteOpen] = useState(false);
 
   const isPlatformAdmin = user?.role === "platform_admin";
   const page: Page = route.page === "administration" && user && !isPlatformAdmin ? "overview" : route.page;
   const current = navItem(page);
+  const crumb = route.page === page ? entityCrumb(page, route.id) : null;
 
   const go = useCallback(
     (next: Route) => {
@@ -99,11 +112,11 @@ function Shell({ token, user, signOut, theme, toggleTheme }: ShellProps) {
 
   return (
     <UploadManagerProvider token={token} onOpenPipeline={openPipeline} onOpenAsset={openAsset}>
-      <div className="shell" data-nav-open={navOpen}>
+      <div className="shell" data-nav-open={navOpen} data-rail={rail || undefined}>
         <a className="skip-link" href="#main" onClick={(event) => { event.preventDefault(); document.getElementById("main")?.focus(); }}>
           Skip to content
         </a>
-        <aside className="sidebar" aria-label="Main navigation">
+        <aside className="sidebar" id="sidebar" aria-label="Main navigation">
           <div className="sidebar__brand">
             <div className="brand-mark" aria-hidden><Box size={18} /></div>
             <div className="sidebar__brand-text">
@@ -111,7 +124,7 @@ function Shell({ token, user, signOut, theme, toggleTheme }: ShellProps) {
               <span>Asset console</span>
             </div>
           </div>
-          <nav className="sidebar__nav">
+          <nav className="sidebar__nav" aria-label="Main">
             {sections.map((section) => (
               <div key={section} style={{ display: "contents" }}>
                 <div className="nav-section">{section}</div>
@@ -137,16 +150,25 @@ function Shell({ token, user, signOut, theme, toggleTheme }: ShellProps) {
             ))}
           </nav>
           <div className="sidebar__footer">
-            <div className="workspace-card" title={user ? `${user.tenant_name} · ${user.email}` : undefined}>
-              <span className="avatar" aria-hidden>{initials(user?.tenant_name ?? "Workspace")}</span>
-              <div className="workspace-card__text">
-                <strong className="truncate">{user?.tenant_name ?? "Loading…"}</strong>
-                <span className="truncate">{user?.email ?? ""}</span>
-              </div>
-            </div>
-            <Button variant="ghost" icon={LogOut} onClick={signOut} block aria-label="Sign out">
-              <span>Sign out</span>
-            </Button>
+            <UserMenu
+              user={user}
+              theme={theme}
+              onAccount={() => go({ page: "account" })}
+              onToggleTheme={toggleTheme}
+              onSignOut={() => void signOut()}
+              onSignOutEverywhere={() => void signOutEverywhere()}
+            />
+            <button
+              type="button"
+              className="rail-toggle"
+              aria-controls="sidebar"
+              aria-expanded={!rail}
+              onClick={toggleRail}
+              title={rail ? "Expand sidebar" : "Collapse sidebar"}
+            >
+              {rail ? <PanelLeftOpen size={18} aria-hidden /> : <PanelLeftClose size={18} aria-hidden />}
+              <span className="rail-toggle__label">{rail ? "Expand sidebar" : "Collapse sidebar"}</span>
+            </button>
           </div>
         </aside>
         <div className="scrim" onClick={() => setNavOpen(false)} aria-hidden />
@@ -157,16 +179,31 @@ function Shell({ token, user, signOut, theme, toggleTheme }: ShellProps) {
               <IconButton icon={Menu} label="Open navigation" onClick={() => setNavOpen(true)} />
             </span>
             <nav className="breadcrumb" aria-label="Breadcrumb">
-              <span>{current.section}</span>
-              <ChevronRight size={14} aria-hidden />
-              <strong>{current.label}</strong>
+              <ol>
+                <li><span>{current.section}</span></li>
+                <li>
+                  <ChevronRight size={14} aria-hidden />
+                  {crumb ? (
+                    <a href={`#/${page}`} onClick={(event) => { event.preventDefault(); go({ page }); }}>{current.label}</a>
+                  ) : (
+                    <strong aria-current="page">{current.label}</strong>
+                  )}
+                </li>
+                {crumb && (
+                  <li>
+                    <ChevronRight size={14} aria-hidden />
+                    <strong aria-current="page" title={crumb.title} className="num">{crumb.label}</strong>
+                  </li>
+                )}
+              </ol>
             </nav>
             <span className="topbar__spacer" />
-            <button type="button" className="search-trigger" onClick={() => setPaletteOpen(true)} aria-label="Search and commands">
+            {/* the visible text is the accessible name (WCAG 2.5.3); the shortcut is announced via aria-keyshortcuts */}
+            <button type="button" className="search-trigger" onClick={() => setPaletteOpen(true)} aria-haspopup="dialog" aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}>
               <Search size={16} aria-hidden />
               <span>Search or jump to…</span>
-              <kbd>{isMac ? "⌘" : "Ctrl"}</kbd>
-              <kbd>K</kbd>
+              <kbd aria-hidden>{isMac ? "⌘" : "Ctrl"}</kbd>
+              <kbd aria-hidden>K</kbd>
             </button>
             <div className="topbar__actions">
               <LiveIndicator />
@@ -176,7 +213,9 @@ function Shell({ token, user, signOut, theme, toggleTheme }: ShellProps) {
           </header>
           <main className="content" id="main" tabIndex={-1}>
             <ErrorBoundary resetKey={page}>
-              <PageComponent key={page} token={token} user={user} routeId={route.page === page ? route.id : undefined} navigate={go} />
+              <Suspense fallback={<div role="status" aria-label="Loading page"><SkeletonRows rows={4} height={72} /></div>}>
+                <PageComponent key={page} token={token} user={user} routeId={route.page === page ? route.id : undefined} navigate={go} />
+              </Suspense>
             </ErrorBoundary>
           </main>
         </div>
@@ -196,15 +235,27 @@ function Shell({ token, user, signOut, theme, toggleTheme }: ShellProps) {
 }
 
 export default function App() {
-  const { token, user, signIn, signOut } = useSession();
+  const { token, user, ready, signIn, signOut, signOutEverywhere } = useSession();
   const { theme, toggle } = useTheme();
+  const actions = useMemo<SessionActions>(() => ({ signOut, signOutEverywhere, adoptToken: signIn }), [signIn, signOut, signOutEverywhere]);
+
+  if (!ready) {
+    return (
+      <div className="boot-screen" role="status" aria-live="polite">
+        <span className="spinner" aria-hidden="true" />
+        <span>Restoring your session…</span>
+      </div>
+    );
+  }
 
   return (
     <ErrorBoundary fullPage>
       <ToastProvider>
         {token ? (
           <PipelineEventsProvider token={token} onOpen={(id) => (window.location.hash = `#/pipelines/${encodeURIComponent(id)}`)}>
-            <Shell token={token} user={user} signOut={signOut} theme={theme} toggleTheme={toggle} />
+            <SessionActionsProvider value={actions}>
+              <Shell token={token} user={user} signOut={signOut} signOutEverywhere={signOutEverywhere} theme={theme} toggleTheme={toggle} />
+            </SessionActionsProvider>
           </PipelineEventsProvider>
         ) : (
           <AccessScreen onAuthenticated={signIn} theme={theme} onToggleTheme={toggle} />

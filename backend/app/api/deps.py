@@ -14,11 +14,12 @@ from starlette.concurrency import run_in_threadpool
 from app.core.context import tenant_id_var, user_id_var
 from app.core.errors import RateLimited, TenantThrottled, Unauthorized
 from app.core.metrics import TENANT_REJECTIONS
+from app.core.security import decode_access_token
 from app.db.session import SessionLocal
 from app.infra.cache import get_cache
 from app.infra.ratelimit import get_rate_limiter
 from app.models.tenancy import EnforcementState
-from app.services import auth, tenancy
+from app.services import auth, sessions, tenancy
 from app.services.auth import Principal
 
 _bearer = HTTPBearer(auto_error=False)
@@ -86,6 +87,7 @@ async def current_principal(
     """
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise Unauthorized("Bearer token required", code="missing_token", headers={"WWW-Authenticate": "Bearer"})
+    claims = decode_access_token(credentials.credentials)  # verified once per token per process
     principal = auth.cached_principal(credentials.credentials)
     if principal is None:
         principal = await run_in_threadpool(auth.resolve_principal, db, credentials.credentials)
@@ -104,7 +106,15 @@ async def current_principal(
         rps, burst = max(1, rps // 2), max(1, burst // 2)
     limiter = get_rate_limiter()
     lease = uuid.uuid4().hex
-    decision = await limiter.admit_async(principal.tenant_id, principal.user_id, rps, burst, lease, limits["inflight"])
+    decision = await limiter.admit_async(principal.tenant_id, principal.user_id, rps, burst, lease, limits["inflight"],
+                                         claims.session_id, claims.token_version)
+    if decision.allowed and decision.degraded and await run_in_threadpool(
+            sessions.is_revoked_in_db, db, claims.user_id, claims.session_id, claims.token_version):
+        # Redis could not answer the revocation check: PostgreSQL is authoritative.
+        await limiter.release_inflight_async(principal.tenant_id, lease)
+        raise Unauthorized("Token has been revoked", code="token_revoked", headers={"WWW-Authenticate": "Bearer"})
+    if decision.reason == "revoked":
+        raise Unauthorized("Token has been revoked", code="token_revoked", headers={"WWW-Authenticate": "Bearer"})
     if not decision.allowed:
         await run_in_threadpool(_record_violation, principal.tenant_id, decision.reason)
         if decision.reason == "inflight":

@@ -124,6 +124,6 @@ RATE_LIMIT_DEGRADED = Counter(
 
 SLOT_ADMISSIONS = Counter(
     "media_server_worker_slot_admissions_total",
-    "Worker admission decisions by path: redis (normal), degraded (PostgreSQL locks while Redis is down), deferred",
+    "Worker slot decisions: granted, deferred (tenant at its cap), lost (lock session disappeared mid-run)",
     ["path"],
 )

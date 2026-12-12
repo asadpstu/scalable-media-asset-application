@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, ExternalLink, GitBranch, Network, Route } from "lucide-react";
+import { ChevronLeft, ExternalLink, GitBranch, ListTree, Network, Route } from "lucide-react";
 import type { PageProps } from "@/entities";
 import { isAssetId, type Asset } from "@/entities";
 import { formatBytes, humanize, relativeTime } from "@/shared/lib/format";
@@ -10,6 +10,7 @@ import { AssetPreview } from "@/entities/asset/AssetPreview";
 import { assetsApi } from "@/entities/asset/api";
 import { lineageApi } from "./api";
 import { LineageGraphView } from "./LineageGraphView";
+import { LineageTree } from "./LineageTree";
 import { FocusSummary, LineageStory } from "./LineageStory";
 import type { ViewMode } from "./model";
 
@@ -55,6 +56,7 @@ export function LineagePage({ token, routeId, navigate }: PageProps) {
               onChange={setView}
               options={[
                 { value: "story", label: "Story", icon: Route },
+                { value: "tree", label: "Tree", icon: ListTree },
                 { value: "graph", label: "Graph", icon: Network },
               ]}
             />
@@ -114,6 +116,8 @@ export function LineagePage({ token, routeId, navigate }: PageProps) {
           {graph.refreshing && <div className="progress progress--sm progress--indeterminate"><div className="progress__track"><div className="progress__bar" /></div></div>}
           {view === "story" ? (
             <LineageStory graph={data} onFocus={focusOn} />
+          ) : view === "tree" ? (
+            <LineageTree key={data.focus_asset_id} graph={data} onFocus={focusOn} />
           ) : (
             <LineageGraphView graph={data} token={token} depth={depth} onDepthChange={setDepth} onFocus={focusOn} />
           )}

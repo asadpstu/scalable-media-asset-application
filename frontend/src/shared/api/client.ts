@@ -4,7 +4,9 @@
  * - Parses RFC 9457 problem documents into `ApiError` (stable `code`, `retryable`, request id).
  * - Retries idempotent requests on 429/502/503/504, honouring `Retry-After`, with jittered backoff.
  * - Sends a fresh `X-Request-ID` per call so UI errors can be matched to server logs.
- * - Broadcasts `smas:unauthorized` on 401 so the session layer can sign out.
+ * - On a 401 for an authenticated call, refreshes the access token once (single flight,
+ *   shared by every caller) and retries; only if that fails does it broadcast
+ *   `smas:unauthorized` so the session layer signs out.
  */
 export const API_BASE = "/api/v1";
 export const UNAUTHORIZED_EVENT = "smas:unauthorized";
@@ -67,6 +69,28 @@ export interface RequestOptions {
   retries?: number;
   /** The request has no side effects even though it is a POST (e.g. search). */
   safe?: boolean;
+  /** Never try a token refresh for this call (the refresh and logout calls themselves). */
+  noRefresh?: boolean;
+}
+
+type Refresher = () => Promise<string | null>;
+let refresher: Refresher | null = null;
+let refreshing: Promise<string | null> | null = null;
+
+/** Registered by the session layer: obtains a fresh access token, or null when signed out. */
+export function setTokenRefresher(fn: Refresher | null): void {
+  refresher = fn;
+}
+
+/** One refresh at a time for the whole page; concurrent 401s share its result. */
+export function refreshAccessToken(): Promise<string | null> {
+  if (!refresher) return Promise.resolve(null);
+  refreshing ??= refresher()
+    .catch(() => null)
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
 }
 
 export function retryDelayMs(attempt: number, retryAfter: string | null, random = Math.random): number {
@@ -98,8 +122,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   const maxRetries = canRetry ? (options.retries ?? 2) : 0;
   const url = path.startsWith("http") || path.startsWith("/health") ? path : `${API_BASE}${path}`;
 
+  let refreshed = false;
   for (let attempt = 0; ; attempt += 1) {
-    const response = await fetch(url, { method, headers, body, signal: options.signal });
+    const response = await fetch(url, { method, headers, body, signal: options.signal, credentials: "same-origin" });
     if (response.ok) {
       if (response.status === 204) return undefined as T;
       const type = response.headers.get("content-type") ?? "";
@@ -110,7 +135,18 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       continue;
     }
     const problem = (await response.json().catch(() => ({}))) as ProblemDocument;
-    if (response.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    if (response.status === 401 && options.token && !options.noRefresh) {
+      if (!refreshed) {
+        refreshed = true;
+        const fresh = await refreshAccessToken();
+        if (fresh) {
+          headers.Authorization = `Bearer ${fresh}`;
+          attempt -= 1; // the retry after a refresh does not count against the 429/503 budget
+          continue;
+        }
+      }
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    }
     throw new ApiError(response.status, problem);
   }
 }

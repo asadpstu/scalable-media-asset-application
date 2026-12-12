@@ -53,4 +53,6 @@ def test_processed_clip_modes_resolve_expected_durations() -> None:
     assert full[0] == "processed-full.mp4"
     assert full[1] is None
     assert full[2]["purpose"] == "full_duration_optimized_copy"
+    # every clip writes requested_duration_seconds with one type, or search refuses the document
+    assert full[2]["requested_duration_seconds"] is None and full[2]["clip_mode"] == "full"
     assert _processed_clip_spec("none", 90.25) is None

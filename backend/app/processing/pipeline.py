@@ -6,6 +6,7 @@ emitted as a job event that the console streams live.
 """
 from __future__ import annotations
 
+import errno
 import subprocess
 import tempfile
 from collections.abc import Callable
@@ -18,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 
 from app.core.config import get_settings
-from app.core.errors import DependencyUnavailable, PermanentProcessingError
+from app.core.errors import DependencyUnavailable, PermanentProcessingError, TransientProcessingError
 from app.core.metrics import FRAME_ASSETS_CREATED, FRAME_EXTRACTION_REJECTIONS, PIPELINE_ACTIVE, PIPELINE_EXECUTIONS
 from app.db.session import SessionLocal
 from app.infra.search import get_search
@@ -32,7 +33,7 @@ from .persistence import finalize_derived_asset, finalize_frame_assets, invalida
 from .renditions import render_derived_images, render_timeline
 from .toolchain import create_processed_clip, probe_media, processed_clip_spec, save_json_report, sha256_file
 from .tracking import check_cancel, emit_event, execution_lock, run_stage, update_job
-from .workload import Workload, WorkloadAborted, current_workload
+from .workload import ReservationLost, Workload, WorkloadAborted, current_workload
 
 settings = get_settings()
 
@@ -43,6 +44,10 @@ def classify(exc: BaseException) -> str:
     """'permanent' (never retry), 'transient' (retry with backoff) or 'cancelled'."""
     if isinstance(exc, (PipelineCancelled, WorkloadAborted)):
         return "cancelled"
+    if isinstance(exc, TransientProcessingError) or (
+        isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EDQUOT)
+    ):
+        return "transient"  # e.g. a full scratch disk: the space is freed and the job retried
     if isinstance(exc, (PermanentProcessingError, subprocess.TimeoutExpired, ValueError, OSError)) and not isinstance(
         exc, TRANSIENT_ERRORS
     ):
@@ -81,6 +86,7 @@ def restore_source_status(source: Asset) -> None:
 
 def _mark_corrupt(row: Asset, declared: str, actual: str) -> None:
     row.status = AssetStatus.FAILED.value
+    row.integrity_status = "mismatch"
     row.metadata_json = {**(row.metadata_json or {}), "integrity_error": {"declared_sha256": declared, "actual_sha256": actual}}
 
 
@@ -94,6 +100,9 @@ def process_video(
 
     with run_stage(execution.id, "metadata_extraction", {"asset_id": source.id}) as job:
         metadata = probe_media(source_path)
+        video_info = metadata.get("video") or {}
+        enforce_pixel_limit(int(video_info.get("width") or 0), int(video_info.get("height") or 0),
+                            settings.processing_max_video_pixels, "Video frame")
         source_duration = float(metadata.get("duration_seconds") or 0)
         duration = source_duration
         update_source(source.id, lambda row: setattr(row, "metadata_json", {**(row.metadata_json or {}), **metadata}))
@@ -425,9 +434,22 @@ def process_video(
 
     return outputs
 
+def enforce_pixel_limit(width: int, height: int, limit: int, kind: str) -> None:
+    """Refuse media whose decoded frame would be larger than the configured pixel budget."""
+    if width * height > limit:
+        raise MediaProcessingError(
+            f"{kind} is {width}x{height} = {width * height:,} pixels; the limit is {limit:,} pixels"
+        )
+
+
 def process_image(execution: PipelineExecution, source: Asset, source_path: Path, work: Path) -> list[Asset]:
     outputs: list[Asset] = []
     with run_stage(execution.id, "metadata_extraction", {"asset_id": source.id}) as job:
+        try:
+            with Image.open(source_path) as header:  # reads the header only: no pixels decoded yet
+                enforce_pixel_limit(header.width, header.height, settings.processing_max_image_pixels, "Image")
+        except Image.DecompressionBombError as exc:  # Pillow's own guard fires at 2x its limit
+            raise MediaProcessingError(f"Image refused as a decompression bomb: {exc}") from exc
         image = Image.open(source_path).convert("RGB")
         metadata = {"image": {"width": image.width, "height": image.height, "mode": image.mode}}
         with SessionLocal() as db:
@@ -590,6 +612,8 @@ def run_locked(execution_id: str) -> None:
                     row.etag = metadata.get("etag")
                     row.object_version = str(metadata.get("version_id") or "v1")
                     if checksum:
+                        if row.integrity_status not in {"verified", "baselined"}:
+                            row.integrity_status = "verified" if declared else "baselined"
                         row.checksum_sha256 = checksum
                         row.checksum_verified_at = utc_now()
                     if row.status == AssetStatus.VERIFYING.value and row.checksum_verified_at is not None:
@@ -691,6 +715,18 @@ def run_locked(execution_id: str) -> None:
                 update_job(job.id, 99, {"status": "completed"})
             terminal_status = JobStatus.COMPLETED.value
 
+    except ReservationLost:
+        # Not a cancellation: the attempt lost its tenant slot and must not continue.
+        # Leave the run resumable; the task layer re-queues it.
+        terminal_status = JobStatus.RETRYING.value
+        with SessionLocal() as db:
+            execution = db.get(PipelineExecution, execution_id)
+            if execution and execution.status not in {JobStatus.COMPLETED.value, JobStatus.CANCELLED.value}:
+                execution.status = JobStatus.RETRYING.value
+                emit_event(db, execution, "pipeline.reservation_lost",
+                           {"status": "retrying", "progress": execution.progress})
+                db.commit()
+        raise
     except (PipelineCancelled, WorkloadAborted) as exc:
         terminal_status = JobStatus.CANCELLED.value
         with SessionLocal() as db:

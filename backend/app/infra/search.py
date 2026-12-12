@@ -28,9 +28,28 @@ from app.infra.cache import get_cache, search_key
 from app.models import Asset
 from app.schemas import AssetOut, AssetSearchRequest, AssetSearchResponse
 
+
+class BulkIndexItemErrors(OpenSearchException):
+    """Some documents of a bulk request were refused; the rest were indexed."""
+
+    def __init__(self, asset_ids: list[str], error_types: list[str]) -> None:
+        self.asset_ids = asset_ids
+        self.error_types = error_types
+        super().__init__(f"bulk indexing refused {len(asset_ids)} document(s): {', '.join(error_types)}")
+
+
 INDEX_BODY: dict[str, Any] = {
     "settings": {
-        "index": {"number_of_shards": 2, "number_of_replicas": 0, "refresh_interval": "2s"},
+        "index": {
+            "number_of_shards": 2,
+            "number_of_replicas": 0,
+            "refresh_interval": "2s",
+            # Metadata is free-form and every tenant shares this index: the first value seen fixes
+            # a field's type (robot = 7 makes metadata.robot a number). A later value of another type
+            # (robot = "arm-01", possibly another tenant's) is then left out of the index for that
+            # field only, instead of the whole document being refused. PostgreSQL keeps the value.
+            "mapping": {"ignore_malformed": True},
+        },
         "analysis": {
             # "robot_run-07.mp4" -> robot, run, 07, mp4 (standard keeps "run-07.mp4" whole)
             "filter": {"name_parts": {"type": "word_delimiter_graph", "preserve_original": True}},
@@ -71,6 +90,32 @@ def decode_cursor(cursor: str) -> Any:
         return json.loads(base64.urlsafe_b64decode(cursor.encode()).decode())
     except (ValueError, UnicodeDecodeError) as exc:
         raise ValidationFailed("Invalid pagination cursor", code="invalid_cursor") from exc
+
+
+# sort name -> (PostgreSQL column attribute name, OpenSearch field, descending?)
+SORTS: dict[str, tuple[str, str, bool]] = {
+    "newest": ("created_at", "created_at", True),
+    "oldest": ("created_at", "created_at", False),
+    "largest": ("size_bytes", "size_bytes", True),
+    "smallest": ("size_bytes", "size_bytes", False),
+    "name_asc": ("filename", "filename.keyword", False),
+    "name_desc": ("filename", "filename.keyword", True),
+}
+
+
+def sort_cursor(sort: str, after: list[Any]) -> str:
+    return encode_cursor({"sort": sort, "after": after})
+
+
+def cursor_after(cursor: str, sort: str) -> list[Any]:
+    """The keyset position stored in a cursor; a cursor from another sort order is refused."""
+    value = decode_cursor(cursor)
+    if isinstance(value, list) and sort == "newest":
+        return value  # cursors issued before sorting existed
+    if not isinstance(value, dict) or value.get("sort") != sort or not isinstance(value.get("after"), list) \
+            or len(value["after"]) != 2:
+        raise ValidationFailed("This cursor belongs to a different sort order", code="invalid_cursor")
+    return value["after"]
 
 
 class SearchService:
@@ -126,7 +171,11 @@ class SearchService:
             lines.append(json.dumps(self.document(asset), separators=(",", ":"), default=str))
         response = self.client.bulk(body="\n".join(lines) + "\n", refresh=refresh)
         if response.get("errors"):
-            raise OpenSearchException("bulk indexing reported item errors")
+            failed = [item for item in (entry.get("index", {}) for entry in response.get("items", [])) if item.get("error")]
+            raise BulkIndexItemErrors(
+                [str(item.get("_id")) for item in failed],
+                sorted({str(item["error"].get("type", "unknown")) for item in failed}),
+            )
 
     def delete_asset(self, asset_id: str) -> None:
         self.client.delete(index=self.index, id=asset_id, ignore=[404])
@@ -215,13 +264,14 @@ class SearchService:
 
     def _search_opensearch(self, db: Session, tenant_id: str, request: AssetSearchRequest) -> AssetSearchResponse:
         self.ensure_index()
+        order = "desc" if SORTS[request.sort][2] else "asc"
         must: list[dict[str, Any]] = []
         if request.query:
             must.append(self._text_query(request.query))
         body: dict[str, Any] = {
             "size": request.page_size,
             "query": {"bool": {"filter": self._filters(tenant_id, request), "must": must}},
-            "sort": [{"created_at": "desc"}, {"_id": "desc"}],
+            "sort": [{SORTS[request.sort][1]: order}, {"_id": order}],
             "track_total_hits": True if request.include_total else 10_000,
         }
         if not request.cursor:  # facets describe the whole result set: compute them for the first page only
@@ -231,7 +281,7 @@ class SearchService:
                 "media_type": {"terms": {"field": "media_type", "size": 50}},
             }
         if request.cursor:
-            body["search_after"] = decode_cursor(request.cursor)
+            body["search_after"] = cursor_after(request.cursor, request.sort)
         response = self.client.search(index=self.index, body=body)
         hits = response["hits"]["hits"]
         ids = [hit["_id"] for hit in hits]
@@ -242,7 +292,7 @@ class SearchService:
         )
         by_id = {asset.id: asset for asset in rows}
         items = [AssetOut.model_validate(by_id[asset_id]) for asset_id in ids if asset_id in by_id]
-        next_cursor = encode_cursor(hits[-1]["sort"]) if hits and len(hits) == request.page_size else None
+        next_cursor = sort_cursor(request.sort, hits[-1]["sort"]) if hits and len(hits) == request.page_size else None
         aggregations = response.get("aggregations", {})
         facets = {
             name: {b["key"]: int(b["doc_count"]) for b in aggregations.get(name, {}).get("buckets", [])}
@@ -276,14 +326,28 @@ class SearchService:
             predicates.append(type_coerce(Asset.metadata_json, JSONB).contains(request.metadata))  # JSONB @> uses the GIN index
 
         query = select(Asset).where(*predicates)
+        attribute, _, descending = SORTS[request.sort]
+        column = getattr(Asset, attribute)
         if request.cursor:
-            created_at, asset_id = decode_cursor(request.cursor)
-            created = datetime.fromisoformat(created_at)
-            query = query.where(or_(Asset.created_at < created, (Asset.created_at == created) & (Asset.id < asset_id)))
-        rows = list(db.scalars(query.order_by(Asset.created_at.desc(), Asset.id.desc()).limit(request.page_size + 1)))
+            raw_value, asset_id = cursor_after(request.cursor, request.sort)
+            try:
+                value: Any = datetime.fromisoformat(raw_value) if attribute == "created_at" else (
+                    int(raw_value) if attribute == "size_bytes" else str(raw_value))
+            except (TypeError, ValueError) as exc:
+                raise ValidationFailed("Invalid pagination cursor", code="invalid_cursor") from exc
+            if descending:
+                query = query.where(or_(column < value, (column == value) & (Asset.id < asset_id)))
+            else:
+                query = query.where(or_(column > value, (column == value) & (Asset.id > asset_id)))
+        ordering = (column.desc(), Asset.id.desc()) if descending else (column.asc(), Asset.id.asc())
+        rows = list(db.scalars(query.order_by(*ordering).limit(request.page_size + 1)))
         has_more = len(rows) > request.page_size
         rows = rows[: request.page_size]
-        next_cursor = encode_cursor([rows[-1].created_at.isoformat(), rows[-1].id]) if has_more and rows else None
+        last = rows[-1] if rows else None
+        last_value = getattr(last, attribute) if last is not None else None
+        next_cursor = sort_cursor(request.sort, [
+            last_value.isoformat() if isinstance(last_value, datetime) else last_value, last.id,
+        ]) if has_more and last is not None else None
 
         total = None
         facets: dict[str, dict[str, int]] = {}

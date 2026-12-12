@@ -9,8 +9,9 @@ Raw outputs behind the numbers in [SCALABILITY.md](../SCALABILITY.md) and [TESTI
 ## Test reports (`tests/`)
 | File | What | Reproduce |
 |---|---|---|
-| `backend-junit.xml` | 94 backend tests (25 unit, 69 integration against PostgreSQL 16, Redis 7.4 and MinIO), 0 failed, 0 skipped | `docker compose -f docker-compose.test.yml run --rm backend-tests pytest --junitxml=…` |
-| `frontend-junit.xml` | 22 Vitest tests, 0 failed | `cd frontend && npx vitest run --reporter=junit` |
+| `backend-junit.xml` | 170 backend tests (43 unit, 127 integration against PostgreSQL 16, Redis 7.4, MinIO and FFmpeg), 0 failed, 0 skipped | `docker compose -f docker-compose.test.yml run --rm backend-tests pytest --junitxml=…` |
+| `frontend-junit.xml` | 71 Vitest tests in 17 files, 0 failed | `cd frontend && npx vitest run --reporter=junit` |
+| `e2e-junit.xml` | 30 Playwright tests against the live stack (Chromium): 29 passed, 1 skipped (platform administration; needs platform-admin credentials) | `make e2e` |
 
 ## Load and capacity (k6 summaries)
 Durations, rates and failure percentages are read from the files themselves. In the open-model runs, `http_req_failed` also counts the **noisy tenant's 404/429 answers, which are the intended outcome** (it requests another tenant's assets above its quota). Whether a run passed is decided by its per-scenario thresholds, not by that total.
@@ -31,3 +32,37 @@ Durations, rates and failure percentages are read from the files themselves. In 
 Closed loop (`make load-capacity VUS=64 DURATION=60s`) measures what the stack serves. Open model (`make load-test …`) measures whether it keeps up with a fixed arrival rate. **10,000 req/s has not been demonstrated**: on this machine the load generator and the stack share the same 10 vCPU.
 
 `lineage-benchmark.md`: lineage query cost on PostgreSQL (`python -m tests.perf.bench_lineage`).
+
+## Chaos (`chaos/`)
+| File | What |
+|---|---|
+| `chaos-report.json`, `chaos-run.log` | all five fault scenarios. **postgres-outage failed**: 2 of 12 jobs were stranded (fixed; see DISASTER_RECOVERY.md) |
+| `chaos-postgres-outage-rerun.json`, `.log` | postgres-outage after the fix: 12 of 12 jobs completed, 0 duplicates |
+
+Reproduce: `python3 tests/chaos/chaos.py [scenario …] --report <file>` against `make up`.
+
+## Integrity (`integrity/`)
+`legacy-verification-dry-run.json` and `legacy-verification-run.json`: the legacy checksum audit over the 1,801 assets registered before server-side hashing.
+
+| Outcome | Assets |
+|---|---|
+| verified | 90 |
+| baselined | 1,707 |
+| mismatched | 0 |
+| missing from storage | 4 (listed for manual investigation) |
+
+The dry run and the real run agree. Reproduce: `docker compose exec backend-1 python -m app.cli verify-integrity --help`.
+
+## Backup (`backup/`)
+`restore-drill-*.txt`: `scripts/db-backup.sh` output. The dump was restored into a scratch database and its row counts matched the live database for every compared table.
+
+## Performance ladder (`ladder/`)
+| File | What |
+|---|---|
+| `environment.txt` | the machine, Docker resources, replica and process counts, and the fact that k6 ran on the same VM |
+| `ladder-summary.json` | k6 summary per step: latency percentiles, failures, dropped iterations, thresholds |
+| `ladder-run.log` | the console log of the run |
+
+Result: 300 req/s sustained; 1K, 2.5K, 5K and 10K req/s **not sustained**. Every error was a deliberate `503 overloaded`. See [SCALABILITY.md](../SCALABILITY.md).
+
+Reproduce: `make load-ladder` (optionally `STEPS=300,1000 STEP_DURATION=120s`).

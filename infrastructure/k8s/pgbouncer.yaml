@@ -20,16 +20,21 @@ spec:
     metadata:
       labels: {app: media-pgbouncer}
     spec:
+      automountServiceAccountToken: false  # the app never calls the Kubernetes API
       terminationGracePeriodSeconds: 60
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: topology.kubernetes.io/zone
           whenUnsatisfiable: ScheduleAnyway
           labelSelector: {matchLabels: {app: media-pgbouncer}}
-      securityContext: {runAsNonRoot: true, runAsUser: 70, seccompProfile: {type: RuntimeDefault}}
+      securityContext: {runAsNonRoot: true, runAsUser: 70, runAsGroup: 70, fsGroup: 70, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: pgbouncer
-          image: edoburu/pgbouncer:v1.24.1-p1
+          image: docker.io/edoburu/pgbouncer:v1.24.1-p1@sha256:3db3d7223e93af52b4116f642951a1a5fa44702a88c2a59cf7562cac19320c9e
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
           ports: [{name: postgres, containerPort: 5432}]
           env:
             - name: DATABASE_URL
@@ -58,7 +63,15 @@ spec:
           resources:
             requests: {cpu: 250m, memory: 64Mi}
             limits: {cpu: "1", memory: 256Mi}
-          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+          volumeMounts:
+            - {name: config, mountPath: /etc/pgbouncer}  # the entrypoint writes pgbouncer.ini here
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        - name: tmp
+          emptyDir: {sizeLimit: 1Gi}
+
 ---
 apiVersion: v1
 kind: Service

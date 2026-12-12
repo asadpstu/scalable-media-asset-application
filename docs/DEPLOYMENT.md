@@ -72,6 +72,48 @@ kubectl apply -k infrastructure/k8s
 - **Workers:** the worker HPA scales on CPU; per-queue Deployments keep `media-large` from starving `media`. The termination grace allows in-flight FFmpeg to finish or be checkpointed, and the reaper requeues anything left stale.
 - **Managed services expected in production:** PostgreSQL with HA (RDS/Cloud SQL) plus PgBouncer, ElastiCache-style Redis (separate cache and broker), S3, OpenSearch Service, and a CDN in front of `CDN_BASE_URL`.
 
+## Release pipeline (`.github/workflows/release.yml`)
+
+One image digest travels from build to production; tags are labels only, and nothing is deployed from a build that failed a gate or is unsigned.
+
+| Stage | What happens | Fails the release when |
+|---|---|---|
+| Build | `docker buildx` pushes `${IMAGE_REGISTRY}/scalable-media-asset-server` **by digest** | `vars.IMAGE_REGISTRY` is unset or a placeholder |
+| Scan | Trivy on that digest → `trivy.json` | any CRITICAL, or any HIGH with a fix available (`app.cli.supply_chain check-vulns`) |
+| SBOM | Syft, SPDX JSON → `sbom.spdx.json` | fewer than 50 packages (an empty or truncated SBOM) |
+| Attest | SLSA build provenance and the SBOM, attested to the digest | — |
+| Sign | `cosign sign` keyless (Sigstore, GitHub OIDC) | — |
+| Deploy | `scripts/deploy-verified.sh` per environment | see below |
+
+`scripts/deploy-verified.sh` (also runnable by hand) refuses anything but an immutable `sha256:` digest and a known target, then:
+
+1. verifies the cosign signature, whose certificate identity must be **this repository's `release.yml`**;
+2. verifies the SLSA provenance and the SPDX SBOM attestations with `gh attestation verify`;
+3. renders `infrastructure/environments/<target>` with the image pinned to `IMAGE@DIGEST`, then `app.cli.supply_chain check-manifests` fails the deploy if any image in the render is not pinned by `@sha256`, uses `latest`, names no registry, or comes from a registry outside the allow-list (the release registry and the PgBouncer image, which the base pins as `edoburu/pgbouncer:v1.24.1-p1@sha256:3db3…c9e`);
+4. applies it (`kubectl apply --server-side`) only when `DEPLOY_ENABLED=true` and a kubeconfig secret exist. Rollout progress is then governed by the Deployments' readiness probes and `maxUnavailable: 0`; the script does not itself wait for completion.
+
+| Environment | Overlay | Deployed from | Protection |
+|---|---|---|---|
+| development | `infrastructure/environments/development` (fewer replicas) | every push to `main` | `vars.DEPLOY_ENABLED`, `secrets.KUBECONFIG` |
+| production | `infrastructure/environments/production` (the base: 3+ API replicas, PDBs, HPAs) | a `v*.*.*` tag, after development succeeded | the same, plus required reviewers on the GitHub environment |
+
+Release variables: `vars.IMAGE_REGISTRY` (required, e.g. `ghcr.io/<owner>`); `secrets.REGISTRY_USERNAME` / `secrets.REGISTRY_PASSWORD` only for registries other than ghcr.io; per environment `vars.DEPLOY_ENABLED` and `secrets.KUBECONFIG`. Without a registry and a cluster the workflow stops at the first gate with an explicit error, which is the state of this repository: **no release has been run against a real registry or cluster**, and the pipeline has been validated statically (actionlint, `kustomize build` of both overlays, the digest gate) rather than end to end.
+
+**Rollback:** redeploy the previous digest (re-run the earlier release run's deploy job, or `IMAGE=… DIGEST=<previous> TARGET=production scripts/deploy-verified.sh`), or `kubectl rollout undo deployment/media-api -n scalable-media`. Migrations are expand/contract, so the previous image runs on the new schema.
+
+## Migrations in this release
+
+| Revision | Change | Online? |
+|---|---|---|
+| `0011_auth_sessions` | `auth_sessions` table (refresh-token rotation and revocation) | yes: new table |
+| `0012_asset_sort_index` | `ix_assets_tenant_size_id (tenant_id, size_bytes, id)` for size-sorted keyset pages | yes: `CREATE INDEX CONCURRENTLY` outside a transaction; downgrade drops it |
+
+Both were checked with upgrade → downgrade → upgrade → `alembic check` (no drift).
+
+## Backups and disaster recovery
+
+See [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md) for measured recovery times, recovery points per component and the restore procedure. For the Compose deployment, `scripts/db-backup.sh` writes a `pg_dump` and proves it by restoring it into a scratch database.
+
 ## Configuration
 
 All settings are environment variables (see `.env.example` and `backend/app/core/config.py`). The ones that matter most in production:
@@ -95,7 +137,7 @@ All settings are environment variables (see `.env.example` and `backend/app/core
 | `WEB_CONCURRENCY` | 2 (`serve-api.sh`), 3 (Compose), 1 (k8s) | uvicorn processes per API container; each has its own DB pool and in-flight cap. Compose sets it from `API_PROCESSES_PER_REPLICA` |
 | `DEFAULT_REQUESTS_PER_SECOND`, `DEFAULT_BURST`, `DEFAULT_MAX_INFLIGHT_REQUESTS` | 500 / 1000 / 200 | default tenant quota |
 | `CDN_BASE_URL` | unset | enables CDN delivery for immutable derivatives |
-| `OPENSEARCH_INDEX` | `media-assets-v4` | bump on mapping changes, then run `bootstrap` |
+| `OPENSEARCH_INDEX` | `media-assets-v5` | bump on mapping changes, then run `bootstrap` |
 | `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT` | off | tracing |
 
 **Changing `OPENSEARCH_INDEX` (or any shared setting) requires recreating every backend process**, not only the API: a dispatcher still on the old value keeps projecting into the old index. `docker compose up -d` (or a Kubernetes rollout of all Deployments) does this.

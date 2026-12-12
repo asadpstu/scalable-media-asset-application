@@ -2,6 +2,8 @@ export interface PersistedUpload {
   uploadId: string;
   assetId: string;
   file: File;
+  /** Absent in uploads saved by older versions of the console. */
+  assetType?: string;
   metadataText: string;
   processingProfile: string;
   processedClipMode: string;

@@ -1,0 +1,10 @@
+# Production: the base as-is (3+ API replicas, disruption budgets, autoscaling).
+# Deployed only from a version tag, after the development rollout, through the
+# protected "production" GitHub environment (required reviewers are set there).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: scalable-media
+resources:
+  - ../../k8s
+labels:
+  - pairs: {environment: production}

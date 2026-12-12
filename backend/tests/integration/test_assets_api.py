@@ -4,6 +4,7 @@ from __future__ import annotations
 import uuid
 
 import httpx
+import pytest
 
 
 def test_register_requires_existing_object_and_tenant_prefix(admin) -> None:
@@ -139,3 +140,40 @@ def test_statistics_reflect_changes(admin) -> None:
     admin.register()
     second = admin.client.get("/api/v1/assets/statistics/summary", headers=admin.headers).json()
     assert second["total"] == first["total"] + 1
+
+
+@pytest.mark.parametrize("sort, key, reverse", [
+    ("newest", "created_at", True), ("oldest", "created_at", False),
+    ("largest", "size_bytes", True), ("smallest", "size_bytes", False),
+    ("name_asc", "filename", False), ("name_desc", "filename", True),
+])
+def test_every_sort_order_pages_completely_and_in_order(admin, sort: str, key: str, reverse: bool) -> None:
+    for i, size in enumerate([5, 300, 40, 300, 1, 77, 9]):
+        admin.register(f"{'gamma beta alpha delta epsilon zeta eta'.split()[i]}-{i}.bin", b"s" * size)
+    seen: list[dict] = []
+    cursor = None
+    while True:
+        body = {"page_size": 2, "sort": sort, **({"cursor": cursor} if cursor else {})}
+        page = admin.client.post("/api/v1/assets/search", headers=admin.headers, json=body)
+        assert page.status_code == 200, page.text
+        seen += page.json()["items"]
+        cursor = page.json()["next_cursor"]
+        if not cursor:
+            break
+    assert len(seen) == 7 and len({a["id"] for a in seen}) == 7, "every asset exactly once across pages"
+    values = [(a[key], a["id"]) for a in seen]
+    assert values == sorted(values, reverse=reverse)
+    listed = admin.client.get(f"/api/v1/assets?sort={sort}&page_size=50", headers=admin.headers).json()["items"]
+    assert [a["id"] for a in listed] == [a["id"] for a in seen], "GET and POST agree"
+
+
+def test_a_cursor_cannot_be_replayed_under_another_sort(admin) -> None:
+    for i in range(3):
+        admin.register(f"c-{i}.bin", b"x" * (i + 1))
+    first = admin.client.post("/api/v1/assets/search", headers=admin.headers,
+                              json={"page_size": 1, "sort": "largest"}).json()
+    replay = admin.client.post("/api/v1/assets/search", headers=admin.headers,
+                               json={"page_size": 1, "sort": "name_asc", "cursor": first["next_cursor"]})
+    assert replay.status_code == 422 and replay.json()["code"] == "invalid_cursor"
+    bad = admin.client.get("/api/v1/assets?sort=random", headers=admin.headers)
+    assert bad.status_code == 422

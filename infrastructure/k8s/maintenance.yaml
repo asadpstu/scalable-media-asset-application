@@ -11,10 +11,16 @@ spec:
   template:
     metadata: {labels: {app: media-maintenance}}
     spec:
+      automountServiceAccountToken: false  # the app never calls the Kubernetes API
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
       terminationGracePeriodSeconds: 30
       containers:
         - name: maintenance
-          image: ghcr.io/example/scalable-media-asset-server:4.0.0
+          image: scalable-media-asset-server  # resolved by kustomization.yaml / the release pipeline
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
           command: ["python", "-m", "app.workers.maintenance"]
           ports: [{name: metrics, containerPort: 9100}]
           envFrom:
@@ -27,6 +33,12 @@ spec:
           resources:
             requests: {cpu: 50m, memory: 128Mi}
             limits: {cpu: 500m, memory: 512Mi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 1Gi}
+
 ---
 # Schema migrations run once per release, before the API rolls (advisory-locked).
 apiVersion: batch/v1
@@ -40,11 +52,22 @@ spec:
   backoffLimit: 2
   template:
     spec:
+      automountServiceAccountToken: false  # the app never calls the Kubernetes API
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
       restartPolicy: Never
       containers:
         - name: migrate
-          image: ghcr.io/example/scalable-media-asset-server:4.0.0
+          image: scalable-media-asset-server  # resolved by kustomization.yaml / the release pipeline
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
           command: ["/bin/sh", "-c", "python -m app.cli preflight && alembic upgrade head && python -m app.cli bootstrap"]
           envFrom:
             - configMapRef: {name: media-server-config}
             - secretRef: {name: media-server-secrets}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 1Gi}

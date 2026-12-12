@@ -59,7 +59,8 @@ from app.workers.queues import queue_depths
 logger = get_logger(__name__)
 settings = get_settings()
 _running = True
-JOB_LOCKS = {"reaper": 7300501, "uploads": 7300502, "idempotency": 7300503}
+JOB_LOCKS = {"reaper": 7300501, "uploads": 7300502, "idempotency": 7300503, "sessions": 7300504,
+             "stalled": 7300505}
 
 
 def _try_lock(db, key: int) -> bool:
@@ -98,6 +99,67 @@ def reap_stale_executions() -> int:
         db.commit()
     REAPER_REQUEUED.inc(requeued)
     return requeued
+
+
+def redispatch_stalled_executions() -> int:
+    """Re-deliver executions that are waiting but have nothing left in flight to wake them.
+
+    A queued or retrying execution normally has a broker message (or a scheduled retry)
+    behind it, so only executions of an empty queue are considered: under a backlog the
+    message is most likely still waiting its turn. A message can still be lost: consumed during a database outage, dropped
+    with a broker that restarted without persistence, or purged by an operator. With no
+    progress event for ``stalled_execution_seconds`` the execution gets a fresh
+    ``pipeline.queued`` outbox event. Re-delivery is safe: the worker holds a
+    per-execution advisory lock and ignores executions that are already finished.
+    """
+    cutoff = utc_now() - timedelta(seconds=settings.stalled_execution_seconds)
+    try:
+        # a queue that still holds messages may hold this execution's: wait for it to drain
+        idle_queues = [queue for queue, depth in queue_depths(settings.broker_url).items() if depth == 0]
+    except Exception:
+        return 0  # broker unreachable: nothing can be re-delivered now anyway
+    if not idle_queues:
+        return 0
+    redispatched = 0
+    with SessionLocal() as db:
+        if not _try_lock(db, JOB_LOCKS["stalled"]):
+            return 0
+        last_event = (
+            select(JobEvent.execution_id, func.max(JobEvent.occurred_at).label("at"))
+            .group_by(JobEvent.execution_id)
+            .subquery()
+        )
+        pending = select(OutboxEvent.aggregate_id).where(
+            OutboxEvent.aggregate_type == "pipeline_execution",
+            OutboxEvent.status == OutboxStatus.PENDING.value,
+        )
+        stalled = list(
+            db.scalars(
+                select(PipelineExecution)
+                .outerjoin(last_event, last_event.c.execution_id == PipelineExecution.id)
+                .where(
+                    PipelineExecution.status.in_([JobStatus.QUEUED.value, JobStatus.RETRYING.value]),
+                    PipelineExecution.queue.in_(idle_queues),
+                    PipelineExecution.created_at < cutoff,
+                    func.coalesce(last_event.c.at, PipelineExecution.created_at) < cutoff,
+                    PipelineExecution.id.not_in(pending),
+                )
+                .limit(100)
+            )
+        )
+        for execution in stalled:
+            # the event doubles as the progress marker: one re-delivery per window at most
+            db.add(JobEvent(tenant_id=execution.tenant_id, execution_id=execution.id,
+                            event_type="pipeline.redispatched",
+                            payload={"status": execution.status, "reason": "no_progress"}))
+            outbox(db, execution.tenant_id, "pipeline_execution", execution.id, "pipeline.queued",
+                   {"reason": "reaper_stalled"})
+            redispatched += 1
+        db.commit()
+    if redispatched:
+        REAPER_REQUEUED.inc(redispatched)
+        logger.warning("stalled executions re-dispatched", extra={"count": redispatched})
+    return redispatched
 
 
 def expire_uploads() -> int:
@@ -143,6 +205,22 @@ def purge_idempotency() -> int:
             db.execute(delete(IdempotencyRecord).where(IdempotencyRecord.id.in_(ids)))
         db.commit()
         return len(ids)
+
+
+def maintain_sessions() -> int:
+    """Re-publish recent revocations to Redis (it may have restarted) and purge long-dead sessions."""
+    from app.models import AuthSession
+    from app.services.sessions import resync_revocations
+
+    with SessionLocal() as db:
+        if not _try_lock(db, JOB_LOCKS["sessions"]):
+            return 0
+        published = resync_revocations(db)
+        horizon = utc_now() - timedelta(days=30)
+        db.execute(delete(AuthSession).where(
+            (AuthSession.expires_at < horizon) | (AuthSession.revoked_at < horizon)))
+        db.commit()
+        return published
 
 
 def collect_metrics() -> None:
@@ -191,8 +269,10 @@ def main() -> None:
     start_http_server(settings.worker_metrics_port)
     logger.info("maintenance loop started")
     last: dict[str, float] = {}
-    schedule = {"metrics": 10, "reaper": 30, "uploads": 300, "idempotency": 3600}
-    jobs = {"metrics": collect_metrics, "reaper": reap_stale_executions, "uploads": expire_uploads, "idempotency": purge_idempotency}
+    schedule = {"metrics": 10, "reaper": 30, "stalled": 60, "sessions": 30, "uploads": 300, "idempotency": 3600}
+    jobs = {"metrics": collect_metrics, "reaper": reap_stale_executions, "stalled": redispatch_stalled_executions,
+            "sessions": maintain_sessions,
+            "uploads": expire_uploads, "idempotency": purge_idempotency}
     while _running:
         now = time.monotonic()
         for name, interval in schedule.items():

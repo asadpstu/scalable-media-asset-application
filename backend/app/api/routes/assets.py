@@ -14,6 +14,7 @@ from app.schemas import (
     AssetOut,
     AssetSearchRequest,
     AssetSearchResponse,
+    AssetSort,
     AssetStatistics,
     AssetUpdate,
     DeliveryResponse,
@@ -40,10 +41,11 @@ def list_assets(principal: CurrentPrincipal, db: Database,
                 media_type: list[str] = Query(default=[], max_length=20),
                 created_after: datetime | None = None, created_before: datetime | None = None,
                 page_size: int = Query(default=50, ge=1, le=200),
-                cursor: str | None = Query(default=None, max_length=500)) -> AssetSearchResponse:
+                cursor: str | None = Query(default=None, max_length=500),
+                sort: AssetSort = Query(default="newest", description="Result order")) -> AssetSearchResponse:
     request = AssetSearchRequest(query=q, asset_types=asset_type, statuses=status_filter, media_types=media_type,
                                  created_after=created_after, created_before=created_before,
-                                 page_size=page_size, cursor=cursor)
+                                 page_size=page_size, cursor=cursor, sort=sort)
     return get_search().search(db, principal.tenant_id, request)
 
 

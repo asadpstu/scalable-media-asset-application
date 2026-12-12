@@ -5,7 +5,7 @@
 import type { Asset, LineageEdge, LineageGraph } from "@/entities";
 import { pretty } from "@/shared/lib/format";
 
-export type ViewMode = "story" | "graph";
+export type ViewMode = "story" | "tree" | "graph";
 export type DisplayMode = "assets" | "groups";
 export type Direction = "upstream" | "downstream";
 

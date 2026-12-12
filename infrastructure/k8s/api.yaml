@@ -14,10 +14,16 @@ spec:
     metadata:
       labels: {app: media-api}
     spec:
+      automountServiceAccountToken: false  # the app never calls the Kubernetes API
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
       terminationGracePeriodSeconds: 30
       containers:
         - name: api
-          image: ghcr.io/example/scalable-media-asset-server:4.0.0
+          image: scalable-media-asset-server  # resolved by kustomization.yaml / the release pipeline
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
           imagePullPolicy: IfNotPresent
           command: ["/app/serve-api.sh"]  # WEB_CONCURRENCY processes; metrics aggregated across them
           ports: [{name: http, containerPort: 8000}]
@@ -50,8 +56,14 @@ spec:
             preStop:
               exec: {command: ["/bin/sh", "-c", "sleep 10"]}
           volumeMounts:
+            - {name: config, mountPath: /etc/pgbouncer}  # the entrypoint writes pgbouncer.ini here
+            - {name: tmp, mountPath: /tmp}
             - {name: prometheus, mountPath: /var/tmp/prometheus-api}
       volumes:
+        - name: config
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        - name: tmp
+          emptyDir: {sizeLimit: 1Gi}
         - name: prometheus
           emptyDir: {medium: Memory, sizeLimit: 64Mi}
 ---

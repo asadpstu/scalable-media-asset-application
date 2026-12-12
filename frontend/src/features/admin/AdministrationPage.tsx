@@ -26,6 +26,7 @@ import {
   type ConfirmOptions,
 } from "@/shared/ui";
 import { adminApi } from "@/entities/tenancy/api";
+import { WorkspaceUsersDrawer } from "./WorkspaceUsersDrawer";
 import { DEFAULT_CREATE, fromTenant, QUOTA_FIELDS, quotaErrors, toCreateRequest, toQuotaFields, type CreateForm, type QuotaForm } from "./quotaForm";
 
 export { toCreateRequest } from "./quotaForm";
@@ -42,12 +43,13 @@ interface PendingAction {
   action: EnforcementAction;
 }
 
-export function AdministrationPage({ token }: PageProps) {
+export function AdministrationPage({ token, user }: PageProps) {
   const toast = useToast();
   const tenants = useAsync(() => adminApi.tenants(token), [token]);
   const system = useAsync(() => adminApi.systemStatus(token), [token]);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<TenantAdmin | null>(null);
+  const [viewingUsers, setViewingUsers] = useState<TenantAdmin | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [throttleSeconds, setThrottleSeconds] = useState("3600");
   const [terminate, setTerminate] = useState(true);
@@ -172,6 +174,7 @@ export function AdministrationPage({ token }: PageProps) {
                       <td data-label="Created" className="num muted" title={formatDateTime(tenant.created_at)}>{relativeTime(tenant.created_at)}</td>
                       <td data-label="Actions">
                         <div className="row" style={{ justifyContent: "flex-end", flexWrap: "nowrap" }}>
+                          <Button size="sm" variant="ghost" icon={Users} onClick={() => setViewingUsers(tenant)} aria-label={`Users of ${tenant.name}`}>Users</Button>
                           <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditing(tenant)}>Limits</Button>
                           {state === "normal" ? (
                             <>
@@ -255,6 +258,7 @@ export function AdministrationPage({ token }: PageProps) {
           }}
         />
       )}
+      {viewingUsers && <WorkspaceUsersDrawer token={token} tenant={viewingUsers} currentUserId={user?.id} onClose={() => setViewingUsers(null)} />}
       <ConfirmDialog open={Boolean(pending)} options={confirmOptions} onCancel={() => setPending(null)} onConfirm={enforce} />
     </>
   );

@@ -6,7 +6,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { FrameExtractionMode, ProcessedClipMode, UploadSession } from "@/entities";
-import { errorMessage } from "@/shared/api/client";
+import { ApiError, errorMessage } from "@/shared/api/client";
 import { formatBytes } from "@/shared/lib/format";
 import { useToast } from "@/shared/ui";
 import { usePipelineEvents } from "@/entities/pipeline/PipelineEvents";
@@ -42,7 +42,18 @@ export interface UploadJob {
   bytesPerSecond: number;
   etaSeconds: number | null;
   error?: string;
+  /** The server closed this upload (expired, aborted or failed): resuming is impossible, starting again is not. */
+  closed?: boolean;
   startedAt: number;
+}
+
+/** Upload states from which no more parts are accepted. */
+const CLOSED_STATES = new Set(["expired", "aborted", "failed"]);
+
+function closedMessage(status: string): string {
+  return status === "expired"
+    ? "This upload expired: unfinished uploads are kept for 24 hours. Start it again to upload the file from the beginning."
+    : `This upload was ${status} on the server and cannot continue. Start it again to upload the file from the beginning.`;
 }
 
 interface UploadManagerApi {
@@ -51,6 +62,8 @@ interface UploadManagerApi {
   start: (file: File, options: UploadOptions) => Promise<void>;
   pause: (key: string) => Promise<void>;
   resume: (key: string) => Promise<void>;
+  /** Start a closed upload again from the first byte, with the same file and options. */
+  restart: (key: string) => Promise<void>;
   cancel: (key: string) => Promise<void>;
   dismiss: (key: string) => void;
   recover: (item: PersistedUpload) => Promise<void>;
@@ -238,6 +251,7 @@ export function UploadManagerProvider({
           uploadId: created.upload_id,
           assetId: created.asset_id,
           file,
+          assetType: options.assetType,
           metadataText: JSON.stringify(options.metadata),
           processingProfile: options.profile,
           processedClipMode: options.clipMode,
@@ -271,19 +285,54 @@ export function UploadManagerProvider({
     [find, patch, toast, token],
   );
 
+  /**
+   * Continue an upload from the server's state: finished elsewhere (another tab, or a
+   * lost response) → adopt the completion; closed → say so and offer a fresh start;
+   * otherwise resume the missing parts.
+   */
+  const continueUpload = useCallback(
+    async (key: string, uploadId: string, file: File, fallback: string) => {
+      try {
+        const state: UploadSession = await uploadsApi.get(token, uploadId);
+        if (state.status === "completed" || state.status === "finalizing") {
+          const result = await uploadsApi.complete(token, uploadId); // idempotent: returns the existing asset
+          await removeUpload(uploadId).catch(() => undefined);
+          const executionId = result.pipeline_execution?.id;
+          patch(key, { phase: executionId ? "processing" : "completed", percent: 100, executionId, assetId: result.asset.id, error: undefined });
+          return;
+        }
+        if (CLOSED_STATES.has(state.status)) {
+          await removeUpload(uploadId).catch(() => undefined);
+          patch(key, { phase: "failed", closed: true, error: closedMessage(state.status), bytesPerSecond: 0, etaSeconds: null });
+          return;
+        }
+        if (state.status === "paused") await uploadsApi.resume(token, uploadId);
+        await run(key, uploadId, file);
+      } catch (caught) {
+        const closed = caught instanceof ApiError && ["upload_closed", "upload_not_resumable", "upload_not_found"].includes(caught.code ?? "");
+        patch(key, { phase: "failed", closed, error: closed ? closedMessage("closed") : errorMessage(caught, fallback) });
+      }
+    },
+    [patch, run, token],
+  );
+
   const resume = useCallback(
     async (key: string) => {
       const job = find(key);
-      if (!job?.uploadId) return;
-      try {
-        const state: UploadSession = await uploadsApi.get(token, job.uploadId);
-        if (state.status === "paused") await uploadsApi.resume(token, job.uploadId);
-        await run(key, job.uploadId, job.file);
-      } catch (caught) {
-        patch(key, { phase: "failed", error: errorMessage(caught, "Unable to resume") });
-      }
+      if (!job?.uploadId || job.closed) return;
+      await continueUpload(key, job.uploadId, job.file, "Unable to resume");
     },
-    [find, patch, run, token],
+    [continueUpload, find],
+  );
+
+  const restart = useCallback(
+    async (key: string) => {
+      const job = find(key);
+      if (!job) return;
+      setJobs((items) => items.filter((item) => item.key !== key));
+      await start(job.file, job.options);
+    },
+    [find, start],
   );
 
   const cancel = useCallback(
@@ -307,7 +356,7 @@ export function UploadManagerProvider({
     async (item: PersistedUpload) => {
       const key = crypto.randomUUID();
       const options: UploadOptions = {
-        assetType: "raw_video",
+        assetType: item.assetType ?? "raw_video",
         metadata: (() => {
           try {
             return JSON.parse(item.metadataText) as Record<string, unknown>;
@@ -325,15 +374,9 @@ export function UploadManagerProvider({
         ...items,
       ]);
       setRecoverable((items) => items.filter((stored) => stored.uploadId !== item.uploadId));
-      try {
-        const state = await uploadsApi.get(token, item.uploadId);
-        if (state.status === "paused") await uploadsApi.resume(token, item.uploadId);
-        await run(key, item.uploadId, item.file);
-      } catch (caught) {
-        patch(key, { phase: "failed", error: errorMessage(caught, "This upload can no longer be resumed") });
-      }
+      await continueUpload(key, item.uploadId, item.file, "This upload can no longer be resumed");
     },
-    [patch, run, token],
+    [continueUpload],
   );
 
   const discard = useCallback(
@@ -347,8 +390,8 @@ export function UploadManagerProvider({
   );
 
   const api = useMemo(
-    () => ({ jobs, recoverable, start, pause, resume, cancel, dismiss, recover, discard }),
-    [cancel, discard, dismiss, jobs, pause, recover, recoverable, resume, start],
+    () => ({ jobs, recoverable, start, pause, resume, restart, cancel, dismiss, recover, discard }),
+    [cancel, discard, dismiss, jobs, pause, recover, recoverable, restart, resume, start],
   );
   return <UploadContext.Provider value={api}>{children}</UploadContext.Provider>;
 }

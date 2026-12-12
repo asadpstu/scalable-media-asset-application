@@ -170,6 +170,7 @@ def finalize_derived_asset(
         asset.size_bytes = size_bytes
         asset.checksum_sha256 = checksum
         asset.checksum_verified_at = utc_now()  # hashed from the exact file this worker uploaded
+        asset.integrity_status = "verified"
         asset.etag = provider.get("etag")
         asset.object_version = str(provider.get("version_id") or "v1")
         asset.status = AssetStatus.AVAILABLE.value
@@ -356,6 +357,7 @@ def finalize_frame_assets(
                     asset.size_bytes = int(result["size_bytes"])
                     asset.checksum_sha256 = str(result["checksum"])
                     asset.checksum_verified_at = utc_now()
+                    asset.integrity_status = "verified"
                     asset.etag = result["provider"].get("etag")
                     asset.object_version = str(result["provider"].get("version_id") or "v1")
                     asset.status = AssetStatus.AVAILABLE.value

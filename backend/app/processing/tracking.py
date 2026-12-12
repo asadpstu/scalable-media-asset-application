@@ -108,7 +108,11 @@ def emit_event(
 
 
 def check_cancel(db: Session, execution: PipelineExecution) -> None:
-    """Raise at a safe checkpoint when cancelled or the tenant is suspended."""
+    """Raise at a safe checkpoint when cancelled, the tenant is suspended, or the reservation is lost."""
+    from .workload import ReservationLost, reservation_lost
+
+    if reservation_lost(execution.id):
+        raise ReservationLost()
     db.refresh(execution)
     if execution.cancel_requested:
         raise PipelineCancelled("Pipeline cancellation requested")

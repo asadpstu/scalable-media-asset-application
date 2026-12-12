@@ -4,7 +4,7 @@ from __future__ import annotations
 import enum
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, JSONType, new_uuid, utc_now
@@ -40,7 +40,13 @@ class Asset(Base):
         Index("ix_assets_tenant_status_created", "tenant_id", "status", "created_at"),
         Index("ix_assets_tenant_filename", "tenant_id", "filename"),
         Index("ix_assets_tenant_created_id", "tenant_id", "created_at", "id"),
+        Index("ix_assets_tenant_size_id", "tenant_id", "size_bytes", "id"),  # sort=largest|smallest
         Index("ix_assets_metadata_gin", "metadata", postgresql_using="gin"),
+        # The integrity verifier's work queue (migration 0010).
+        Index("ix_assets_integrity_unchecked", "id",
+              postgresql_where=text("integrity_status IS NULL AND status <> 'deleted'")),
+        CheckConstraint("integrity_status IS NULL OR integrity_status IN "
+                        "('verified','baselined','mismatch','missing','foreign_key')", name="ck_assets_integrity_status"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
@@ -66,6 +72,8 @@ class Asset(Base):
     )
     # Set only when the server itself hashed the stored bytes; never from client input.
     checksum_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # verified | baselined | mismatch | missing | foreign_key; NULL = not checked yet (migration 0010).
+    integrity_status: Mapped[str | None] = mapped_column(String(16), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

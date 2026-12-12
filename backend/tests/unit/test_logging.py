@@ -63,3 +63,20 @@ def test_access_log_sampling_keeps_failures_and_slow_requests(monkeypatch):
     assert not middleware._should_log(200, 0.01)
     middleware.sample_rate = 1.0
     assert middleware._should_log(200, 0.01)
+
+
+def test_one_log_line_is_bounded_however_large_the_message(capsys):
+    """A runaway message or traceback is clipped before formatting: never gigabytes in a worker."""
+    import logging as stdlib_logging
+
+    from app.core.logging import MAX_FIELD_CHARS, JsonFormatter, clip
+
+    huge = "token=abc " + "x" * 5_000_000
+    clipped = clip(huge)
+    assert len(clipped) < MAX_FIELD_CHARS + 100 and "chars truncated" in clipped
+    assert clipped.startswith("token=abc") and clipped.endswith("x")
+    record = stdlib_logging.makeLogRecord({"msg": huge, "levelname": "INFO", "name": "t", "detail": huge})
+    line = JsonFormatter("svc", "test").format(record)
+    assert len(line) < 3 * MAX_FIELD_CHARS
+    assert "abc" not in line.split("chars truncated")[0], "still redacted after clipping"
+    assert clip("short") == "short"

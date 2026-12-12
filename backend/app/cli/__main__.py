@@ -8,6 +8,8 @@ Commands
   verify-closure  [tenant_id]    compare stored closure with a recomputation
   reconcile-usage [tenant_id]    recompute tenant storage counters from assets/uploads
   replay-outbox                  move dead outbox events back to pending
+  verify-integrity [options]     hash unchecked assets' stored bytes (resumable; see --help)
+  supply-chain <check> <file>    release gates: check-manifests | check-vulns | check-sbom
 """
 from __future__ import annotations
 
@@ -28,7 +30,7 @@ def _tenants(db, tenant_id: str | None) -> list[str]:
 
 def bootstrap() -> None:
     from app.db.session import SessionLocal
-    from app.infra.search import get_search
+    from app.infra.search import BulkIndexItemErrors, get_search
     from app.infra.storage import get_storage
     from app.models import Asset
 
@@ -45,15 +47,56 @@ def bootstrap() -> None:
             time.sleep(2)
     if not search.enabled:
         return
+    refused: list[str] = []
     with SessionLocal() as db:
         last_id = ""
         while True:  # keyset batches: bounded memory for large catalogs
             batch = list(db.scalars(select(Asset).where(Asset.status != "deleted", Asset.id > last_id).order_by(Asset.id).limit(1000)))
             if not batch:
                 break
-            search.bulk_index(batch)
+            try:
+                search.bulk_index(batch)
+            except BulkIndexItemErrors as exc:
+                # The rest of the batch is indexed. Search is a projection of PostgreSQL, so a
+                # refused document is reported rather than keeping the whole API from starting.
+                refused.extend(exc.asset_ids)
+                print(f"[bootstrap] search refused {len(exc.asset_ids)} document(s) ({', '.join(exc.error_types)})", file=sys.stderr)
             last_id = batch[-1].id
+    if refused:
+        print(f"[bootstrap] {len(refused)} asset(s) not searchable, first ids: {', '.join(refused[:10])}", file=sys.stderr)
     print("[bootstrap] storage bucket and search index ready")
+
+
+def verify_integrity(args: list[str]) -> int:
+    """Exit 0: nothing needs attention; 1: quarantined assets need a person; 3: transient leftovers."""
+    import argparse
+
+    from app.services.integrity_audit import verify_unchecked_assets
+
+    parser = argparse.ArgumentParser(prog="python -m app.cli verify-integrity",
+                                     description="Verify stored bytes of assets the server never checked.")
+    parser.add_argument("--tenant", help="only this tenant's assets")
+    parser.add_argument("--batch-size", type=int, default=100)
+    parser.add_argument("--limit", type=int, help="stop after examining this many assets")
+    parser.add_argument("--max-attempts", type=int, default=3, help="storage attempts per asset")
+    parser.add_argument("--dry-run", action="store_true", help="read and compare, write nothing")
+    parser.add_argument("--report", help="write the final JSON report to this path")
+    options = parser.parse_args(args)
+
+    def progress(report) -> None:
+        print(f"[integrity] examined={report.examined} verified={report.verified} baselined={report.baselined} "
+              f"mismatched={report.mismatched} missing={report.missing} transient={report.transient}", flush=True)
+
+    report = verify_unchecked_assets(tenant_id=options.tenant, batch_size=options.batch_size, limit=options.limit,
+                                     dry_run=options.dry_run, max_attempts=options.max_attempts, progress=progress)
+    body = json.dumps(report.as_dict(), indent=2)
+    if options.report:
+        with open(options.report, "w", encoding="utf-8") as handle:
+            handle.write(body + "\n")
+    print(body)
+    if report.manual_investigation:
+        return 1
+    return 3 if report.transient else 0
 
 
 def main(argv: list[str]) -> int:
@@ -70,6 +113,12 @@ def main(argv: list[str]) -> int:
     if command == "bootstrap":
         bootstrap()
         return 0
+    if command == "supply-chain":
+        from .supply_chain import main as supply_chain
+
+        return supply_chain(args)
+    if command == "verify-integrity":
+        return verify_integrity(args)
     if command == "export-openapi":
         from app.main import app
 

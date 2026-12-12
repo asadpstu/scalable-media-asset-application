@@ -67,6 +67,36 @@ Closure-table reads are 0.1–2 ms even for 40,000 descendants, 30–50× faster
 ### Earlier failure found by load testing (fixed)
 The first spike run returned 69% errors. The cause was **not** the application: nginx had resolved replica IPs once at startup, and recreated replicas got new IPs, so every upstream looked dead (`no live upstreams`). The fix is to re-resolve upstreams through Docker DNS (`resolve`), stop retrying deliberate 503s on siblings (retrying amplifies overload), and set the keep-alive timeout below uvicorn's. A forced recreation of all three replicas under traffic now gives 30 of 30 requests answered 200.
 
+## Performance ladder 300 → 10K req/s (measured 2026-12-12)
+
+`make load-ladder` (`tests/load/ladder.js`): one open-model k6 run with fixed arrival-rate steps of 60 s each (20 s pause between) for one tenant's catalog read mix (70% get, 20% search, 7% lineage, 3% delivery) over 40 seeded assets.
+
+**Environment** ([`evidence/ladder/environment.txt`](evidence/ladder/environment.txt)):
+- Apple M4 (10 cores, 16 GB), Docker Desktop with 10 vCPU and 12 GB.
+- The stack: 3 API replicas × 3 processes, PgBouncer, PostgreSQL 16, OpenSearch and Redis.
+- The load generator runs on the **same VM**, sharing the CPUs with the stack and with containers of other projects (49 containers running).
+
+**A step passes only if it sustains its target:** achieved throughput ≥ 95% of target, errors < 1%, p95 < 500 ms, p99 < 1 s, and dropped iterations ≤ 5%.
+
+| Target | Achieved | p50 | p95 | p99 | Errors | Dropped iterations | Verdict |
+|---|---|---|---|---|---|---|---|
+| 300 req/s | 300 req/s | 1.1 ms | 8.0 ms | 70 ms | 0.00% | 10 | **sustained** |
+| 1,000 req/s | 928 req/s | 2.3 ms | 495 ms | 1,322 ms | 4.87% | 4,323 | failed |
+| 2,500 req/s | 2,287 req/s | 69 ms | 636 ms | 1,060 ms | 48.9% | 12,777 | failed |
+| 5,000 req/s | 4,150 req/s | 31 ms | 575 ms | 1,073 ms | 80.6% | 50,249 | failed |
+| 10,000 req/s | 3,375 req/s | 80 ms | 919 ms | 1,668 ms | 88.2% | 359,482 | failed |
+
+"Achieved" counts every response, including the `503`s.
+
+**Reading it honestly:**
+- **On this machine, 300 req/s is sustained and 1,000 req/s is not.** At 1,000 req/s about 5% of requests were shed and the p99 rose to 1.3 s.
+- **Every error was a deliberate `503 overloaded`** (replica concurrency limit, with `Retry-After`). The gateway saw only 200 and 503 during the run. No container crashed, restarted or was OOM-killed, and every service was healthy afterwards.
+- **Successful responses peaked at about 1,170 req/s, at the 2.5K step** (2,287 × 51%). They fell to about 880/s at 1K, 800/s at 5K and 400/s at 10K, because the generator took CPU from the stack. The rest was shed rather than queued without bound.
+- This is below the closed-loop capacity runs (about 2,700 req/s with 64 clients). Under an open arrival rate, short stalls push replicas into their concurrency limit, and they shed instead of absorbing a backlog.
+- **10K req/s is not demonstrated.** Above about 4K req/s the single in-VM k6 instance could not even issue the load: 359,482 iterations were dropped at the 10K step. The generator and the stack competed for the same 10 vCPU.
+
+Raw results: [`evidence/ladder/ladder-summary.json`](evidence/ladder/ladder-summary.json) and `ladder-run.log`.
+
 ## Capacity plan to 10K req/s (not yet validated)
 
 | Lever | Where it is in the code | Expected effect |

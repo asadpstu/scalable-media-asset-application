@@ -10,3 +10,10 @@ resources:
   - dispatcher.yaml
   - maintenance.yaml
   - ingress.yaml
+images:
+  # Fail closed: the base renders an image the release gate rejects. The release
+  # workflow replaces it with "<IMAGE_REGISTRY>/scalable-media-asset-server@sha256:<digest>"
+  # (kustomize edit set image) after the image is scanned, attested and signed.
+  - name: scalable-media-asset-server
+    newName: REGISTRY_NOT_CONFIGURED/scalable-media-asset-server
+    newTag: pin-a-digest

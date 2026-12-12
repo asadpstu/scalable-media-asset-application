@@ -1,0 +1,196 @@
+name: release
+
+# Build -> scan -> SBOM -> provenance -> sign -> verify -> deploy, for one image digest.
+#
+# Repository / environment configuration (nothing here invents a registry or a cluster):
+#   vars.IMAGE_REGISTRY          required, e.g. "ghcr.io/<owner>"; the job fails if it is unset
+#   secrets.REGISTRY_USERNAME    only for registries other than ghcr.io (ghcr.io uses GITHUB_TOKEN)
+#   secrets.REGISTRY_PASSWORD    "
+#   environment "development":   vars.DEPLOY_ENABLED = "true", secrets.KUBECONFIG
+#   environment "production":    the same, plus required reviewers (set in the GitHub UI)
+# Every gate below fails the run; nothing is deployed from a failed or unsigned build.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_NAME: scalable-media-asset-server
+
+jobs:
+  build:
+    name: Build, scan, SBOM, attest, sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write      # push the image and its attestations
+      id-token: write      # keyless signing (Sigstore) and attestations
+      attestations: write
+    outputs:
+      image: ${{ steps.ref.outputs.image }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Registry must be configured
+        id: ref
+        env:
+          IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY }}
+        run: |
+          set -eu
+          case "${IMAGE_REGISTRY}" in
+            ""|*example*|*REGISTRY_NOT_CONFIGURED*)
+              echo "::error::Set the repository variable IMAGE_REGISTRY (for example ghcr.io/<owner>)."; exit 1 ;;
+          esac
+          echo "image=${IMAGE_REGISTRY%/}/${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "host=${IMAGE_REGISTRY%%/*}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to ghcr.io
+        if: steps.ref.outputs.host == 'ghcr.io'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to another registry
+        if: steps.ref.outputs.host != 'ghcr.io'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ steps.ref.outputs.host }}
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+
+      - name: Build and push (by digest; tag is a label only)
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          target: runtime
+          push: true
+          provenance: mode=max
+          sbom: false   # generated and gated below, then attested
+          tags: ${{ steps.ref.outputs.image }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Vulnerability scan (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.ref.outputs.image }}@${{ steps.build.outputs.digest }}
+          format: json
+          output: trivy.json
+          scanners: vuln
+          ignore-unfixed: false
+          exit-code: "0"   # the policy gate below decides
+
+      - name: Gate - no CRITICAL, no fixable HIGH
+        run: python3 backend/app/cli/supply_chain.py check-vulns trivy.json --max-high-fixable 0
+
+      - name: SBOM (Syft, SPDX)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ steps.ref.outputs.image }}@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+
+      - name: Gate - SBOM is complete
+        run: python3 backend/app/cli/supply_chain.py check-sbom sbom.spdx.json --min-packages 50
+
+      - name: Attest build provenance (SLSA)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.ref.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Attest SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ steps.ref.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          sbom-path: sbom.spdx.json
+          push-to-registry: true
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign (keyless, Sigstore)
+        env:
+          REF: ${{ steps.ref.outputs.image }}@${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "$REF"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: supply-chain-evidence
+          path: |
+            trivy.json
+            sbom.spdx.json
+
+  deploy-development:
+    name: Verify and deploy (development)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: development
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Verify signature, provenance and SBOM attestation, render, gate, apply
+        env:
+          IMAGE: ${{ needs.build.outputs.image }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          TARGET: development
+          DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}
+          KUBECONFIG_DATA: ${{ secrets.KUBECONFIG }}
+          GH_TOKEN: ${{ github.token }}
+          IDENTITY: ^${{ github.server_url }}/${{ github.repository }}/\.github/workflows/release\.yml@
+        run: scripts/deploy-verified.sh
+
+  deploy-production:
+    name: Verify and deploy (production)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, deploy-development]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Verify signature, provenance and SBOM attestation, render, gate, apply
+        env:
+          IMAGE: ${{ needs.build.outputs.image }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          TARGET: production
+          DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}
+          KUBECONFIG_DATA: ${{ secrets.KUBECONFIG }}
+          GH_TOKEN: ${{ github.token }}
+          IDENTITY: ^${{ github.server_url }}/${{ github.repository }}/\.github/workflows/release\.yml@
+        run: scripts/deploy-verified.sh

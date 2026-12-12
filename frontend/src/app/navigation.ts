@@ -1,4 +1,4 @@
-import { Activity, Boxes, Building2, GitBranch, LayoutDashboard, Network, Upload, type LucideIcon } from "lucide-react";
+import { Activity, Boxes, Building2, GitBranch, LayoutDashboard, Network, ShieldCheck, Upload, type LucideIcon } from "lucide-react";
 import type { Page } from "@/shared/lib/routing";
 
 export interface NavItem {
@@ -6,7 +6,7 @@ export interface NavItem {
   label: string;
   icon: LucideIcon;
   description: string;
-  section: "Workspace" | "Platform";
+  section: "Workspace" | "Platform" | "Account";
   platformAdminOnly?: boolean;
 }
 
@@ -18,7 +18,8 @@ export const NAVIGATION: NavItem[] = [
   { page: "lineage", label: "Lineage", icon: GitBranch, description: "Trace where an asset came from and what it produced", section: "Workspace" },
   { page: "pipelines", label: "Processing", icon: Activity, description: "Live processing runs, stages and outputs", section: "Workspace" },
   { page: "architecture", label: "Architecture", icon: Network, description: "How the platform is built", section: "Platform" },
-  { page: "administration", label: "Administration", icon: Building2, description: "Workspaces, quotas and enforcement", section: "Platform", platformAdminOnly: true },
+  { page: "administration", label: "Administration", icon: Building2, description: "Workspaces, users, quotas and enforcement", section: "Platform", platformAdminOnly: true },
+  { page: "account", label: "Account & security", icon: ShieldCheck, description: "Password, signed-in devices and sign out everywhere", section: "Account" },
 ];
 
 export function navItem(page: Page): NavItem {

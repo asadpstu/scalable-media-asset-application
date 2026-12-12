@@ -35,6 +35,8 @@ const STATUS: Record<string, StatusSpec> = {
   completed: { tone: "success", icon: CheckCircle2 },
   healthy: { tone: "success", icon: CheckCircle2 },
   normal: { tone: "success", icon: ShieldCheck, label: "Active" },
+  active: { tone: "success", icon: CheckCircle2, label: "Active" },
+  disabled: { tone: "neutral", icon: Ban, label: "Disabled" },
   running: { tone: "info", icon: Loader2, spin: true },
   processing: { tone: "info", icon: Loader2, spin: true },
   uploading: { tone: "info", icon: Loader2, spin: true },

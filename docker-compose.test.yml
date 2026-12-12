@@ -49,6 +49,9 @@ services:
     working_dir: /app
     volumes:
       - ./backend:/app
+    # A deliberately tiny scratch disk: large-media tests fill it to get a real ENOSPC.
+    tmpfs:
+      - /var/tmp/tiny:size=4m,mode=1777
     environment:
       ENVIRONMENT: test
       DATABASE_URL: postgresql+psycopg://media:media@test-postgres:5432/media_test

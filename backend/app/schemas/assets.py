@@ -83,6 +83,9 @@ class AssetOut(BaseModel):
     metadata_schema_version: int
     metadata: dict[str, Any] = Field(validation_alias="metadata_json")
     preview_asset_id: str | None = None
+    integrity_status: str | None = Field(
+        default=None, description="verified (matched an expected checksum), baselined (no expectation existed), "
+        "mismatch, missing or foreign_key (quarantined); null = not checked yet")
     checksum_verified_at: datetime | None = Field(
         default=None, description="When the server hashed the stored bytes; null means not (yet) verified")
     created_at: datetime
@@ -92,6 +95,9 @@ class AssetOut(BaseModel):
     @property
     def entity_tag(self) -> str:
         return _entity_tag(self.id, self.updated_at)
+
+
+AssetSort = Literal["newest", "oldest", "largest", "smallest", "name_asc", "name_desc"]
 
 
 class AssetSearchRequest(BaseModel):
@@ -105,6 +111,7 @@ class AssetSearchRequest(BaseModel):
     page_size: int = Field(default=50, ge=1, le=200)
     cursor: str | None = Field(default=None, max_length=500, description="Opaque cursor from the previous page")
     include_total: bool = Field(default=False, description="Exact totals are expensive; request only when needed")
+    sort: AssetSort = Field(default="newest", description="Result order; a cursor is valid only for the order it came from")
 
 
 class AssetSearchResponse(BaseModel):

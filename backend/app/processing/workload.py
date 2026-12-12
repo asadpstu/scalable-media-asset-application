@@ -21,6 +21,7 @@ import os
 import signal
 import socket
 import subprocess
+import threading
 import time
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -56,8 +57,37 @@ class WorkloadAborted(RuntimeError):
         self.reason = reason
 
 
+class ReservationLost(WorkloadAborted):
+    """This attempt no longer holds its execution lock and tenant slot: stop and re-queue."""
+
+    def __init__(self, reason: str = "reservation_lost") -> None:
+        super().__init__(reason)
+
+
+# Executions in this process whose reservation watchdog saw the lock session disappear.
+_LOST: set[str] = set()
+_LOST_LOCK = threading.Lock()
+
+
+def mark_reservation_lost(execution_id: str) -> None:
+    with _LOST_LOCK:
+        _LOST.add(execution_id)
+
+
+def clear_reservation_lost(execution_id: str) -> None:
+    with _LOST_LOCK:
+        _LOST.discard(execution_id)
+
+
+def reservation_lost(execution_id: str) -> bool:
+    with _LOST_LOCK:
+        return execution_id in _LOST
+
+
 def abort_reason(execution_id: str) -> str | None:
     """Return why a running execution must stop, or ``None`` to continue."""
+    if reservation_lost(execution_id):
+        return "reservation_lost"  # checked first: needs no database
     with SessionLocal() as db:
         row = db.execute(
             select(PipelineExecution.cancel_requested, TenantEnforcement.state)
@@ -173,7 +203,7 @@ def supervised_run(command: list[str], timeout: float) -> subprocess.CompletedPr
                             "terminated media process group",
                             extra={"pgid": pgid, "reason": reason, "outcome": outcome, "command": command[0]},
                         )
-                        raise WorkloadAborted(reason) from None
+                        raise (ReservationLost() if reason == "reservation_lost" else WorkloadAborted(reason)) from None
     finally:
         if process.poll() is None:  # defensive: never leak a running group
             terminate_process_group(pgid, grace_seconds=1, process=process)

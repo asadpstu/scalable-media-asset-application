@@ -275,6 +275,9 @@ services:
 
   worker-media:
     <<: *worker-common
+    # Contain a runaway job to its own container instead of the whole VM's OOM killer
+    # (each child is also recycled above WORKER_MAX_MEMORY_PER_CHILD_MB).
+    mem_limit: ${WORKER_MEM_LIMIT:-4g}
     environment:
       <<: *backend-env
       TMPDIR: /var/tmp/media-work
@@ -292,6 +295,7 @@ services:
   # Separate pool for long/dense jobs so they cannot starve interactive work.
   worker-large:
     <<: *worker-common
+    mem_limit: ${LARGE_WORKER_MEM_LIMIT:-6g}
     environment:
       <<: *backend-env
       TMPDIR: /var/tmp/media-work
@@ -316,12 +320,12 @@ services:
       # object-store origin the browser may reach (CSP img/media/connect-src)
       MEDIA_ORIGINS: "${S3_PUBLIC_ENDPOINT_URL:-http://localhost:9000} ${CDN_BASE_URL:-}"
     ports:
-      - "3000:80"
+      - "3000:8080"
     depends_on:
       api-gateway:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -378,7 +382,7 @@ services:
     profiles: ["security"]
     depends_on:
       frontend: {condition: service_healthy}
-    command: ["zap-baseline.py", "-t", "http://frontend", "-r", "zap-baseline.html", "-J", "zap-baseline.json", "-I"]
+    command: ["zap-baseline.py", "-t", "http://frontend:8080", "-r", "zap-baseline.html", "-J", "zap-baseline.json", "-I"]
     volumes:
       - ./security/reports:/zap/wrk:rw
 

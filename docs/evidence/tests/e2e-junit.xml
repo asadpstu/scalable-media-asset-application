@@ -1,0 +1,80 @@
+<testsuites id="" name="" tests="30" failures="0" skipped="1" errors="0" time="44.086784">
+<testsuite name="accessibility.spec.ts" timestamp="2026-12-12T14:17:11.834Z" hostname="chromium" tests="16" failures="0" skipped="0" time="17.002" errors="0">
+<testcase name="accessibility (light theme) › overview has no WCAG 2.2 AA violations" classname="accessibility.spec.ts" time="1.567">
+</testcase>
+<testcase name="accessibility (light theme) › assets has no WCAG 2.2 AA violations" classname="accessibility.spec.ts" time="1.04">
+</testcase>
+<testcase name="accessibility (light theme) › upload has no WCAG 2.2 AA violations" classname="accessibility.spec.ts" time="0.607">
+</testcase>
+<testcase name="accessibility (light theme) › lineage has no WCAG 2.2 AA violations" classname="accessibility.spec.ts" time="0.732">
+</testcase>
+<testcase name="accessibility (light theme) › pipelines has no WCAG 2.2 AA violations" classname="accessibility.spec.ts" time="0.878">
+</testcase>
+<testcase name="accessibility (light theme) › architecture has no WCAG 2.2 AA violations" classname="accessibility.spec.ts" time="1.348">
+</testcase>
+<testcase name="accessibility (light theme) › account has no WCAG 2.2 AA violations" classname="accessibility.spec.ts" time="1.221">
+</testcase>
+<testcase name="accessibility (dark theme) › overview has no WCAG 2.2 AA violations" classname="accessibility.spec.ts" time="1.63">
+</testcase>
+<testcase name="accessibility (dark theme) › assets has no WCAG 2.2 AA violations" classname="accessibility.spec.ts" time="1.449">
+</testcase>
+<testcase name="accessibility (dark theme) › upload has no WCAG 2.2 AA violations" classname="accessibility.spec.ts" time="0.986">
+</testcase>
+<testcase name="accessibility (dark theme) › lineage has no WCAG 2.2 AA violations" classname="accessibility.spec.ts" time="1.04">
+</testcase>
+<testcase name="accessibility (dark theme) › pipelines has no WCAG 2.2 AA violations" classname="accessibility.spec.ts" time="1.088">
+</testcase>
+<testcase name="accessibility (dark theme) › architecture has no WCAG 2.2 AA violations" classname="accessibility.spec.ts" time="1.081">
+</testcase>
+<testcase name="accessibility (dark theme) › account has no WCAG 2.2 AA violations" classname="accessibility.spec.ts" time="1.038">
+</testcase>
+<testcase name="the sign-in screen has no WCAG 2.2 AA violations" classname="accessibility.spec.ts" time="0.789">
+</testcase>
+<testcase name="everything in the shell is reachable by keyboard with a visible focus" classname="accessibility.spec.ts" time="0.508">
+</testcase>
+</testsuite>
+<testsuite name="admin.spec.ts" timestamp="2026-12-12T14:17:11.834Z" hostname="chromium" tests="2" failures="0" skipped="1" time="0.519" errors="0">
+<testcase name="platform administration › disabling a user signs them out at once; enabling lets them back in" classname="admin.spec.ts">
+<properties>
+<property name="skip" value="set E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD to run administration tests">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="a workspace user never sees or reaches platform administration" classname="admin.spec.ts" time="0.518">
+</testcase>
+</testsuite>
+<testsuite name="assets.spec.ts" timestamp="2026-12-12T14:17:11.834Z" hostname="chromium" tests="2" failures="0" skipped="0" time="5.848" errors="0">
+<testcase name="asset browser › finds a run-scoped asset, opens its details, filters by metadata and deletes it" classname="assets.spec.ts" time="4.922">
+</testcase>
+<testcase name="asset browser › sorting is applied by the server and survives paging" classname="assets.spec.ts" time="0.926">
+</testcase>
+</testsuite>
+<testsuite name="auth.spec.ts" timestamp="2026-12-12T14:17:11.834Z" hostname="chromium" tests="4" failures="0" skipped="0" time="6.806" errors="0">
+<testcase name="authentication and sessions › rejects wrong credentials without revealing which part was wrong" classname="auth.spec.ts" time="0.64">
+</testcase>
+<testcase name="authentication and sessions › a new tab signs in silently with the HttpOnly refresh cookie, which scripts cannot read" classname="auth.spec.ts" time="0.874">
+</testcase>
+<testcase name="authentication and sessions › signing out revokes the session: a reload stays signed out" classname="auth.spec.ts" time="1.14">
+</testcase>
+<testcase name="authentication and sessions › one device can be signed out on its own, then every device at once" classname="auth.spec.ts" time="4.152">
+</testcase>
+</testsuite>
+<testsuite name="processing-lineage.spec.ts" timestamp="2026-12-12T14:17:11.834Z" hostname="chromium" tests="1" failures="0" skipped="0" time="12.446" errors="0">
+<testcase name="processing, live events and lineage › a processed upload streams its progress live and its outputs appear in the lineage tree" classname="processing-lineage.spec.ts" time="12.446">
+</testcase>
+</testsuite>
+<testsuite name="uploads.spec.ts" timestamp="2026-12-12T14:17:11.834Z" hostname="chromium" tests="5" failures="0" skipped="0" time="25.396" errors="0">
+<testcase name="multipart upload › an interrupted upload resumes from the parts already stored" classname="uploads.spec.ts" time="13.844">
+</testcase>
+<testcase name="multipart upload › a page reload mid-upload offers the saved upload and finishes it" classname="uploads.spec.ts" time="5.889">
+</testcase>
+<testcase name="multipart upload › an expired upload says so and can be started again" classname="uploads.spec.ts" time="5.446">
+</testcase>
+<testcase name="upload contract (API, as the console uses it) › completing twice returns the same asset and starts nothing twice" classname="uploads.spec.ts" time="0.107">
+</testcase>
+<testcase name="upload contract (API, as the console uses it) › stored bytes that do not match the declared SHA-256 are refused" classname="uploads.spec.ts" time="0.11">
+</testcase>
+</testsuite>
+</testsuites>

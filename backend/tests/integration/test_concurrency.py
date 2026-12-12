@@ -27,37 +27,6 @@ def _execution(tenant_id: str) -> str:
         return row.id
 
 
-def test_duplicate_delivery_never_releases_the_running_workers_slot(admin) -> None:
-    """Worker A runs X; a duplicate delivery of X must not free A's tenant slot."""
-    from app.processing.tracking import execution_lock
-    from app.workers import tasks
-
-    running = _execution(admin.tenant_id)
-    with execution_lock(running) as owned:  # worker A holds the execution
-        assert owned
-        assert tasks.acquire_slot(admin.tenant_id, running, limit=1)
-        tasks.process_media_pipeline(running)  # worker B: duplicate delivery returns early
-        other = _execution(admin.tenant_id)
-        assert not tasks.acquire_slot(admin.tenant_id, other, limit=1), "slot of a running job was released"
-        tasks.release_slot(admin.tenant_id, running)
-
-
-def test_slot_lease_survives_long_jobs_and_expires_after_a_crash(admin, monkeypatch) -> None:
-    from app.workers import tasks
-
-    monkeypatch.setattr(tasks, "SLOT_LEASE_SECONDS", 0.6)
-    long_job, crashed, newcomer = (str(uuid.uuid4()) for _ in range(3))
-
-    assert tasks.acquire_slot(admin.tenant_id, long_job, limit=1)
-    with tasks._renewing(admin.tenant_id, long_job):  # renewed every 0.2 s
-        time.sleep(1.5)  # well past the original lease
-        assert not tasks.acquire_slot(admin.tenant_id, newcomer, limit=1)
-    tasks.release_slot(admin.tenant_id, long_job)
-
-    assert tasks.acquire_slot(admin.tenant_id, crashed, limit=1)  # never renewed, never released
-    time.sleep(0.8)
-    assert tasks.acquire_slot(admin.tenant_id, newcomer, limit=1), "a crashed worker's lease must expire"
-
 
 def test_concurrent_completion_finalizes_exactly_once(admin) -> None:
     from app.db.session import SessionLocal
@@ -246,7 +215,7 @@ def test_verified_tokens_are_reused_but_never_past_expiry(monkeypatch) -> None:
     from app.core.config import get_settings
     from app.core.errors import Unauthorized
 
-    token, _ = security.create_access_token("u1", "t1", "admin")
+    token, _ = security.create_access_token("u1", "t1", "admin", "s1", 0)
     calls = {"n": 0}
     real = security._verify
 
@@ -260,7 +229,7 @@ def test_verified_tokens_are_reused_but_never_past_expiry(monkeypatch) -> None:
     assert calls["n"] == 1
 
     monkeypatch.setattr(get_settings(), "jwt_expiration_minutes", 1 / 60)  # 1 second
-    short, _ = security.create_access_token("u2", "t1", "admin")
+    short, _ = security.create_access_token("u2", "t1", "admin", "s2", 0)
     security.decode_access_token(short)
     time.sleep(1.2)
     with pytest.raises(Unauthorized):
@@ -278,40 +247,6 @@ def test_lock_connections_never_sit_idle_in_a_transaction() -> None:
             "SELECT state FROM pg_stat_activity WHERE query LIKE 'SELECT pg_try_advisory_lock%%' "
             "AND pid <> pg_backend_pid()").scalars().all()
         assert states and "idle in transaction" not in states
-
-
-def test_worker_cap_holds_in_postgres_while_redis_is_down(admin, monkeypatch) -> None:
-    """Redis unreachable: the tenant's cap is enforced by database slot locks, never bypassed."""
-    from celery.exceptions import Retry
-
-    from app.infra.cache import make_redis
-    from app.workers import tasks
-
-    with tasks.degraded_slot(admin.tenant_id, 2) as first, tasks.degraded_slot(admin.tenant_id, 2) as second:
-        assert first and second
-        with tasks.degraded_slot(admin.tenant_id, 2) as third:
-            assert not third, "a third job must not run while two hold the tenant's two slots"
-    with tasks.degraded_slot(admin.tenant_id, 2) as after_release:
-        assert after_release, "slots free again once their holders finish"
-
-    monkeypatch.setattr(tasks, "_slots", lambda: make_redis("redis://127.0.0.1:1/0"))
-    assert tasks.acquire_slot(admin.tenant_id, "x", 1) is None  # outage reported, not "admitted"
-    ran: list[str] = []
-    monkeypatch.setattr(tasks, "_run", lambda task, execution_id, attempt: ran.append(execution_id))
-    from app.db.session import SessionLocal
-    from app.models import TenantQuota
-
-    with SessionLocal() as db:
-        db.get(TenantQuota, admin.tenant_id).max_concurrent_jobs = 1
-        db.commit()
-    with tasks.degraded_slot(admin.tenant_id, 1) as busy:  # another worker holds the only slot
-        assert busy
-        with pytest.raises(Retry):
-            tasks.process_media_pipeline(_execution(admin.tenant_id))
-    assert ran == []
-    allowed = _execution(admin.tenant_id)
-    tasks.process_media_pipeline(allowed)
-    assert ran == [allowed]
 
 
 def test_inflight_leases_are_renewed_while_requests_run(admin, monkeypatch) -> None:

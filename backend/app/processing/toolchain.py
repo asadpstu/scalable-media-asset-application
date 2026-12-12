@@ -14,7 +14,7 @@ from typing import Any
 
 from app.core.config import get_settings
 
-from .errors import MediaProcessingError
+from .errors import MediaProcessingError, WorkerDiskFull
 from .workload import supervised_run
 
 settings = get_settings()
@@ -36,6 +36,8 @@ def run_media_command(command: list[str], timeout: int = 180) -> subprocess.Comp
         raise MediaProcessingError(f"Command timed out after {timeout}s ({command[0]})") from exc
     if result.returncode != 0:
         message = result.stderr.strip()[-2000:] or result.stdout.strip()[-2000:]
+        if "No space left on device" in message or "Disk quota exceeded" in message:
+            raise WorkerDiskFull(f"Worker scratch disk full during {command[0]}: {message[-300:]}")
         raise MediaProcessingError(f"Command failed ({command[0]}): {message}")
     return result
 
@@ -154,6 +156,9 @@ def create_processed_clip(
             "0:v:0",
             "-map",
             "0:a?",
+            # browser derivative: never wider than the cap (never upscaled); originals stay downloadable
+            "-vf",
+            f"scale='min({settings.processing_clip_max_width},iw)':-2",
             "-c:v",
             "libx264",
             "-preset",
@@ -198,7 +203,7 @@ def processed_clip_spec(
             None,
             {
                 "clip_mode": normalized,
-                "requested_duration_seconds": "full",
+                "requested_duration_seconds": None,  # numeric field: clip_mode says "full"
                 "duration_seconds": round(source_duration, 3),
                 "purpose": "full_duration_optimized_copy",
             },

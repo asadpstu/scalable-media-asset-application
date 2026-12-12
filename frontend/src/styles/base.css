@@ -8,6 +8,9 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* focused controls scroll clear of the sticky top bar and of any open notifications */
+  scroll-padding-top: calc(var(--topbar-height) + var(--space-2));
+  scroll-padding-bottom: var(--toast-stack, 0px);
 }
 
 html,
@@ -28,8 +31,6 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  font-feature-settings: "cv11", "ss01";
-  font-optical-sizing: auto;
 }
 
 button,
@@ -99,11 +100,11 @@ button {
   color: var(--text);
 }
 
-/* Identifiers and numbers: same font, tabular figures, unambiguous zero. */
+/* Identifiers and data values: tabular figures where the face supports them. */
 .mono,
 code {
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums slashed-zero;
-  font-feature-settings: "tnum", "zero";
   letter-spacing: 0;
 }
 

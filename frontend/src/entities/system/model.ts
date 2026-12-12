@@ -17,6 +17,18 @@ export interface TokenResponse {
   access_token: string;
   token_type: string;
   expires_in_seconds: number;
+  session_id?: string | null;
+  refresh_expires_in_seconds?: number | null;
+}
+
+export interface AuthSessionInfo {
+  id: string;
+  created_at: string;
+  last_used_at: string;
+  expires_at: string;
+  user_agent?: string | null;
+  client_ip?: string | null;
+  current: boolean;
 }
 
 export interface ReadyComponent {

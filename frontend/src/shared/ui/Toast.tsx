@@ -76,11 +76,33 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => () => timers.current.forEach((timer) => window.clearTimeout(timer)), []);
 
+  // Never let a notification hide what the user is working on (WCAG 2.2 SC 2.4.11, Focus Not
+  // Obscured): publish the stack's height, so the page reserves that much room at its end and
+  // the browser scrolls a focused control above the stack instead of leaving it underneath.
+  const region = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = region.current;
+    const root = document.documentElement;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const publish = () => {
+      const height = element.offsetHeight;
+      if (height > 0) root.style.setProperty("--toast-stack", `${height + 24}px`);
+      else root.style.removeProperty("--toast-stack");
+    };
+    const observer = new ResizeObserver(publish);
+    observer.observe(element);
+    publish();
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--toast-stack");
+    };
+  }, []);
+
   const api = useMemo(() => ({ show, update, dismiss }), [dismiss, show, update]);
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <div className="toasts" aria-live="polite" aria-relevant="additions text">
+      <div ref={region} className="toasts" aria-live="polite" aria-relevant="additions text">
         {toasts.map((toast) => {
           const tone = toast.tone ?? "info";
           const Icon = ICONS[tone];

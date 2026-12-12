@@ -48,9 +48,12 @@ class TokenClaims:
     user_id: str
     tenant_id: str
     role: str
+    session_id: str
+    token_version: int
 
 
-def create_access_token(user_id: str, tenant_id: str, role: str) -> tuple[str, int]:
+def create_access_token(user_id: str, tenant_id: str, role: str, session_id: str,
+                        token_version: int) -> tuple[str, int]:
     settings = get_settings()
     now = datetime.now(timezone.utc)
     lifetime = timedelta(minutes=settings.jwt_expiration_minutes)
@@ -58,6 +61,8 @@ def create_access_token(user_id: str, tenant_id: str, role: str) -> tuple[str, i
         "sub": user_id,
         "tenant_id": tenant_id,
         "role": role,
+        "sid": session_id,  # the refresh session (device) this token belongs to
+        "tv": token_version,  # user token version: bumped to revoke every token at once
         "iss": settings.jwt_issuer,
         "aud": settings.jwt_audience,
         "iat": now,
@@ -101,12 +106,16 @@ def _verify(token: str) -> tuple[TokenClaims, float]:
             algorithms=[settings.jwt_algorithm],  # explicit allow-list: no "none"/alg confusion
             audience=settings.jwt_audience,
             issuer=settings.jwt_issuer,
-            options={"require": ["exp", "iat", "sub", "aud", "iss"]},
+            options={"require": ["exp", "iat", "sub", "aud", "iss", "sid", "tv"]},
         )
     except jwt.PyJWTError as exc:
         raise Unauthorized("Invalid or expired token", code="invalid_token") from exc
     tenant_id = payload.get("tenant_id")
     role = payload.get("role")
+    session_id, version = payload.get("sid"), payload.get("tv")
     if not isinstance(tenant_id, str) or not isinstance(role, str):
         raise Unauthorized("Token is missing tenant claims", code="invalid_token")
-    return TokenClaims(user_id=str(payload["sub"]), tenant_id=tenant_id, role=role), float(payload["exp"])
+    if not isinstance(session_id, str) or not isinstance(version, int) or isinstance(version, bool):
+        raise Unauthorized("Token is missing session claims", code="invalid_token")
+    return (TokenClaims(user_id=str(payload["sub"]), tenant_id=tenant_id, role=role, session_id=session_id,
+                        token_version=version), float(payload["exp"]))

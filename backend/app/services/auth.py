@@ -9,21 +9,16 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import Conflict, Forbidden, RateLimited, Unauthorized
-from app.core.security import (
-    burn_password_check,
-    create_access_token,
-    decode_access_token,
-    hash_password,
-    verify_password,
-)
+from app.core.security import burn_password_check, decode_access_token, hash_password, verify_password
 from app.db.session import is_postgres
 from app.infra.cache import get_cache, principal_key
 from app.infra.ratelimit import get_rate_limiter
 from app.models import Tenant, User
-from app.schemas import SetupRequest, TokenResponse
+from app.schemas import SetupRequest
 
-from . import tenancy
+from . import sessions, tenancy
 from .events import audit
+from .sessions import IssuedTokens
 
 
 @dataclass(frozen=True)
@@ -44,7 +39,8 @@ def setup_required(db: Session) -> bool:
     return int(db.scalar(select(func.count()).select_from(User)) or 0) == 0
 
 
-def setup_workspace(db: Session, request: SetupRequest) -> TokenResponse:
+def setup_workspace(db: Session, request: SetupRequest, *, client_ip: str | None = None,
+                    user_agent: str | None = None) -> IssuedTokens:
     if is_postgres(db):  # serialize first-run setup across API replicas
         db.execute(text("SELECT pg_advisory_xact_lock(730031)"))
     if not setup_required(db):
@@ -65,11 +61,12 @@ def setup_workspace(db: Session, request: SetupRequest) -> TokenResponse:
     except IntegrityError as exc:
         db.rollback()
         raise Conflict("Workspace or administrator already exists") from exc
-    token, ttl = create_access_token(user.id, user.tenant_id, user.role)
-    return TokenResponse(access_token=token, expires_in_seconds=ttl)
+    issued = sessions.start_session(db, user, user_agent=user_agent, client_ip=client_ip)
+    db.commit()
+    return issued
 
 
-def login(db: Session, email: str, password: str, client_ip: str) -> TokenResponse:
+def login(db: Session, email: str, password: str, client_ip: str, user_agent: str | None = None) -> IssuedTokens:
     normalized = email.strip().lower()
     limiter = get_rate_limiter()
     if not (limiter.check_login(f"ip:{client_ip}") and limiter.check_login(f"email:{normalized}")):
@@ -80,8 +77,9 @@ def login(db: Session, email: str, password: str, client_ip: str) -> TokenRespon
         raise Unauthorized("Invalid credentials", code="invalid_credentials")
     if not verify_password(password, user.password_hash) or not user.is_active:
         raise Unauthorized("Invalid credentials", code="invalid_credentials")
-    token, ttl = create_access_token(user.id, user.tenant_id, user.role)
-    return TokenResponse(access_token=token, expires_in_seconds=ttl)
+    issued = sessions.start_session(db, user, user_agent=user_agent, client_ip=client_ip)
+    db.commit()
+    return issued
 
 
 def cached_principal(token: str) -> Principal | None:

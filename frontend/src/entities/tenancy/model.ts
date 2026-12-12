@@ -39,6 +39,15 @@ export interface TenantCreateRequest extends QuotaFields {
   admin_password: string;
 }
 
+/** A user of one workspace, as a platform administrator sees it. */
+export interface UserAdmin {
+  id: string;
+  email: string;
+  role: string;
+  is_active: boolean;
+  tenant_id: string;
+}
+
 export type EnforcementAction = "throttle" | "suspend" | "restore";
 
 export interface EnforcementRequest {

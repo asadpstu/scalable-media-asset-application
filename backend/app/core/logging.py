@@ -22,6 +22,16 @@ _REDACTIONS = [
     (re.compile(r"(\"?(?:password|secret|token|authorization)\"?\s*[:=]\s*\"?)[^\",\s]+", re.I), r"\1[REDACTED]"),
 ]
 _RESERVED = set(vars(logging.makeLogRecord({})).keys()) | {"message", "asctime"}
+# One log line can never cost more than this much memory or log volume: messages,
+# tracebacks and string extras are cut (head and tail kept) before redaction.
+MAX_FIELD_CHARS = 16 * 1024
+
+
+def clip(value: str, limit: int = MAX_FIELD_CHARS) -> str:
+    if len(value) <= limit:
+        return value
+    keep = limit // 2
+    return f"{value[:keep]}…[{len(value) - 2 * keep} chars truncated]…{value[-keep:]}"
 
 
 def redact(value: str) -> str:
@@ -43,17 +53,17 @@ class JsonFormatter(logging.Formatter):
             "service": self.service,
             "environment": self.environment,
             "logger": record.name,
-            "message": redact(record.getMessage()),
+            "message": redact(clip(record.getMessage())),
             # captured by _ContextQueueHandler on the calling thread, else read now
             **(getattr(record, "_correlation", None) or correlation_fields()),
         }
         for key, value in record.__dict__.items():
             if key not in _RESERVED and not key.startswith("_"):
-                payload[key] = redact(value) if isinstance(value, str) else value
+                payload[key] = redact(clip(value)) if isinstance(value, str) else value
         if record.exc_info:
-            payload["exception"] = redact(self.formatException(record.exc_info))
+            payload["exception"] = redact(clip(self.formatException(record.exc_info), 4 * MAX_FIELD_CHARS))
         elif record.exc_text:
-            payload["exception"] = redact(record.exc_text)
+            payload["exception"] = redact(clip(record.exc_text, 4 * MAX_FIELD_CHARS))
         return json.dumps(payload, default=str, separators=(",", ":"))
 
 
@@ -82,10 +92,10 @@ class _ContextQueueHandler(logging.handlers.QueueHandler):
 
     def prepare(self, record: logging.LogRecord) -> logging.LogRecord:
         record = copy.copy(record)
-        record.msg = record.getMessage()
+        record.msg = clip(record.getMessage())
         record.args = None
         if record.exc_info:
-            record.exc_text = logging.Formatter().formatException(record.exc_info)
+            record.exc_text = clip(logging.Formatter().formatException(record.exc_info), 4 * MAX_FIELD_CHARS)
             record.exc_info = None
         record._correlation = correlation_fields()
         return record

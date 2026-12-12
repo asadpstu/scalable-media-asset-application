@@ -4,7 +4,14 @@
 - **Passwords:** bcrypt with a per-user salt; inputs capped at 72 bytes (bcrypt's limit, enforced by the schema). Unknown users are checked against a dummy hash so response timing does not reveal which emails exist.
 - **Login throttling:** fixed windows in Redis, 10 attempts per 5 minutes **per IP and per email** independently.
 - **Client address cannot be spoofed:** uvicorn honours `X-Forwarded-For` only from the two proxy hops (`FORWARDED_ALLOW_IPS`: the console nginx and the API gateway at fixed addresses), never `*`. A client-written `X-Forwarded-For` therefore cannot pick a fresh IP to slip past the per-IP login limit (verified: requests with rotating forged addresses were still throttled by real address).
-- **Tokens:** JWT (PyJWT) with HS256 by default; `iss`, `aud`, `exp` and `iat` are validated, and lifetime is 60 minutes. The principal (user active, tenant state) is re-checked on every request through a 30 s cache, so a disabled user loses access within 30 s.
+- **Access tokens:** JWT (PyJWT) with HS256 by default; `iss`, `aud`, `exp` and `iat` are validated. Lifetime is **15 minutes** (`JWT_EXPIRATION_MINUTES`, capped at 60). Each token names its session. The principal (user active, tenant state, session not revoked) is re-checked on every request through a 30 s cache, and a revocation also evicts that cache, so a disabled user or revoked session loses access at its next request.
+- **Refresh tokens and sessions** (`auth_sessions`, migration 0011):
+  - Format and storage: an opaque `rt1.<session>.<generation>.<secret>`. Only its SHA-256 is stored.
+  - Rotation: every refresh rotates it. Presenting an already-rotated token outside a 10 s grace window (for two tabs refreshing at once) is treated as theft: the whole session is revoked and the event audited (`auth.refresh_reuse_detected`).
+  - Expiry: sessions end after 24 h idle or 7 days absolute.
+  - Browser handling: browsers receive the token only as an `HttpOnly; Secure; SameSite=Strict` cookie scoped to `/api/v1/auth`. Cookie-authenticated calls also require `X-Requested-With: smas-console`, a header a cross-site form cannot send (CSRF).
+  - Verified in the browser: the end-to-end suite checks the cookie's flags, and that page scripts cannot read it (`document.cookie`).
+- **Sign-out:** `POST /auth/logout` ends the current session; `DELETE /auth/sessions/{id}` ends one of the caller's other sessions (someone else's returns 404); `POST /auth/logout-all` ends all of them. A password change revokes every session of the user and issues a fresh one to the caller. Each takes effect at the next request of the affected tokens: the end-to-end suite signs a second browser out and watches its next request fail.
 - **Roles:** `platform_admin` (tenant management, quotas, enforcement), tenant `admin`, `researcher`. Admin routes are enforced server-side; the console only hides them.
 - **First-run setup:** `POST /auth/setup` works only while no tenant exists.
 
@@ -34,17 +41,23 @@
 - Logs redact `Authorization` headers, passwords, tokens and presigned-URL signatures.
 - **Release archives:** `make package` builds the shareable ZIP from the files git would publish (tracked or not ignored), so `.env`, `node_modules` and local data can never be included. It refuses to finish if any packaged file contains a JWT, a private key or an AWS access key. k6 runs never export `setup_data`, which holds bearer tokens (`safeSummary` in `tests/load/lib.js`).
 - **If a `.env` or token ever leaves the machine:** rotate `JWT_SECRET` (this invalidates every issued token at the next restart), then the database, object-store and administrator passwords if they are used anywhere other than one local stack. Git history holds neither `.env` nor any token (checked 2026-12-12).
-- The console keeps the access token in `sessionStorage` (cleared when the tab closes), never in `localStorage`; an ESLint rule forbids `localStorage`.
+- The console keeps the 15-minute access token in memory and `sessionStorage` (cleared when the tab closes), never in `localStorage`; the refresh token never reaches JavaScript (HttpOnly cookie). An ESLint rule allows `localStorage` only in the preferences module, which stores UI choices (theme, sidebar), never credentials.
 
 ## Supply chain
-- Python dependencies are pinned; `pip-audit` runs in CI. Status at the time of writing: **no known vulnerabilities** (after upgrading FastAPI/Starlette, PyJWT, python-multipart, Pillow and OpenTelemetry in this change).
-- npm: `package-lock.json` is committed and installed with `npm ci`. `npm audit --omit=dev` reports **0 vulnerabilities** in production dependencies; 7 moderate findings remain in development-only tooling, which does not ship in the nginx image.
+- Python dependencies are pinned; `pip-audit` runs in CI. Status at the time of writing: **no known vulnerabilities**.
+- npm: lockfiles are committed and installed with `npm ci`, with exact versions for every direct dependency. `npm audit` (development tooling included) reports **0 vulnerabilities** for the console and for the end-to-end suite (2026-12-12).
+- **Release images** (`.github/workflows/release.yml`, details in [DEPLOYMENT.md](DEPLOYMENT.md#release-pipeline-githubworkflowsreleaseyml)):
+  - The image is pushed by digest and scanned with Trivy. A CRITICAL or fixable HIGH finding fails the release.
+  - It gets an SPDX SBOM (gated on completeness), SLSA build provenance and an SBOM attestation, and a keyless cosign signature.
+  - `scripts/deploy-verified.sh` verifies the signature (certificate identity = this repository's release workflow) and both attestations, then deploys only `@sha256`-pinned images from allow-listed registries.
+  - CI also runs Trivy's configuration scan and actionlint. Every GitHub Action is pinned to a commit SHA.
 - Containers run as a non-root user (`appuser`); images are multi-stage, so build tools are not in the runtime image.
 
 ## Known gaps (not done)
-- No refresh tokens or revocation list: logout is client-side and tokens expire after 60 minutes.
 - No per-object encryption keys (relies on S3 server-side encryption configured at the bucket).
-- DAST (OWASP ZAP, below) is run on demand, not yet in CI; no container image scanning in CI yet.
+- DAST (OWASP ZAP, below) is run on demand, not yet in CI.
+- The release pipeline has never run against a real registry and cluster: it stops at its first gate until `IMAGE_REGISTRY` is configured, so signing and attestation are validated statically only.
+- No multi-factor authentication and no single sign-on.
 - Infrastructure ports (PostgreSQL, Redis, MinIO console, OpenSearch) are published on the host for local development only; the Kubernetes manifests do not expose them.
 
 ## Dynamic scan (OWASP ZAP)

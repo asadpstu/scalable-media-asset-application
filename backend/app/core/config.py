@@ -61,7 +61,7 @@ class Settings(BaseSettings):
     redis_socket_timeout_seconds: float = 0.5
 
     opensearch_url: str = "http://opensearch:9200"
-    opensearch_index: str = "media-assets-v4"
+    opensearch_index: str = "media-assets-v5"
     search_enabled: bool = True
 
     # --- object storage -----------------------------------------------------
@@ -105,7 +105,15 @@ class Settings(BaseSettings):
     jwt_algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
     jwt_issuer: str = "media-asset-server"
     jwt_audience: str = "media-asset-api"
-    jwt_expiration_minutes: int = 60
+    jwt_expiration_minutes: int = Field(default=15, ge=1, le=60)
+    # Refresh sessions: absolute lifetime, idle timeout, and the window in which a
+    # concurrent refresh with the just-rotated token is answered 409 instead of
+    # being treated as theft.
+    refresh_session_absolute_hours: int = Field(default=168, ge=1)
+    refresh_session_idle_hours: int = Field(default=24, ge=1)
+    refresh_reuse_grace_seconds: int = Field(default=10, ge=0, le=60)
+    auth_cookie_secure: bool = True
+    auth_cookie_name: str = "smas_refresh"
     login_max_attempts_per_window: int = 10
     login_window_seconds: int = 300
     cors_origins: str = "http://localhost:3000"
@@ -151,8 +159,15 @@ class Settings(BaseSettings):
     processing_thumbnail_width: int = 480
     processing_thumbnail_height: int = 270
     processing_max_video_seconds: int = 86_400
+    # Decoded-frame budgets: an image or video frame above these is refused before decoding.
+    processing_max_image_pixels: int = Field(default=100_000_000, ge=1_000_000)   # ~10k x 10k
+    processing_max_video_pixels: int = Field(default=7680 * 4320, ge=1_000_000)   # 8K UHD
     processing_full_clip_timeout_seconds: int = 7_200
+    processing_clip_max_width: int = Field(default=1920, ge=320, le=7680)
     processing_stream_source_threshold_bytes: int = 2 * 1024 * 1024 * 1024
+    # How often a running worker re-checks it still holds its execution lock and tenant slot.
+    worker_slot_check_seconds: float = Field(default=5.0, gt=0, le=60)
+    worker_max_memory_per_child_mb: int = Field(default=1536, ge=256)
     # Objects up to this size are hashed (SHA-256) during the request that completes or
     # registers them; larger ones stay VERIFYING until a worker has streamed and hashed them.
     checksum_inline_max_bytes: int = Field(default=64 * 1024 * 1024, ge=0)
@@ -164,6 +179,9 @@ class Settings(BaseSettings):
     task_max_retries: int = 3
     heartbeat_interval_seconds: int = 15
     heartbeat_stale_seconds: int = 120
+    # queued/retrying with no progress event for this long is re-delivered; above the
+    # longest retry back-off (300 s) so a scheduled retry is never duplicated
+    stalled_execution_seconds: int = Field(default=600, ge=60)
     dispatcher_batch_size: int = 200
     dispatcher_max_attempts: int = 10
 

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Box, GitBranch, Lock, Mail, Moon, ShieldCheck, Sun, UploadCloud, Building2, Zap } from "lucide-react";
 import { errorMessage } from "@/shared/api/client";
 import { Alert, Button, Field, IconButton, Input, Skeleton } from "@/shared/ui";
-import { authApi } from "@/features/auth/api";
+import { authApi } from "@/entities/session/api";
 
 const FEATURES = [
   { icon: UploadCloud, title: "Resumable uploads", text: "Multipart, straight to storage, up to 10 GiB." },

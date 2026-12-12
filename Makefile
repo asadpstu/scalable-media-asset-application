@@ -1,4 +1,4 @@
-.PHONY: rolling help env up down reset logs test test-unit test-down lint typecheck audit frontend-check openapi load-smoke load-test load-capacity package validate reconcile
+.PHONY: rolling help env up down reset logs test test-unit test-down lint typecheck audit frontend-check openapi load-smoke load-test load-capacity load-ladder e2e package validate reconcile
 
 TEST_COMPOSE := docker compose -f docker-compose.test.yml
 
@@ -83,6 +83,17 @@ load-capacity:  ## Closed-loop capacity probe: VUS clients back to back (reuses 
 		-e BASE_URL=http://api-gateway:80 -e STORAGE_REWRITE=http://localhost:9000=http://minio:9000 \
 		-e VUS="$${VUS:-64}" -e DURATION="$${DURATION:-60s}" \
 		-v "$$(pwd)/tests/load:/scripts:ro" grafana/k6:0.57.0 run /scripts/capacity.js
+
+load-ladder:  ## Open-model ladder 300 → 1K → 2.5K → 5K → 10K req/s with per-step SLO verdicts (STEPS, STEP_DURATION)
+	mkdir -p docs/evidence/ladder
+	docker run --rm --network $(LOAD_NETWORK) \
+		-e BASE_URL=http://api-gateway:80 -e STORAGE_REWRITE=http://localhost:9000=http://minio:9000 \
+		-e STEPS="$${STEPS:-300,1000,2500,5000,10000}" -e STEP_DURATION="$${STEP_DURATION:-60s}" -e STEP_PAUSE="$${STEP_PAUSE:-20s}" \
+		-e SUMMARY_PATH=/out/ladder-summary.json \
+		-v "$$(pwd)/tests/load:/scripts:ro" -v "$$(pwd)/docs/evidence/ladder:/out" grafana/k6:0.57.0 run /scripts/ladder.js
+
+e2e:  ## Playwright end-to-end suite against the running stack (see e2e/run.sh)
+	e2e/run.sh
 
 package:  ## Source ZIP for sharing: git-visible files only, never .env; fails on tokens/keys
 	scripts/package-release.sh

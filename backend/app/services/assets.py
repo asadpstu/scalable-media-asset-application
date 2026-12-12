@@ -113,6 +113,7 @@ def register_asset(
         size_bytes=size_bytes,
         checksum_sha256=digest or request.checksum_sha256,
         checksum_verified_at=utc_now() if digest else None,
+        integrity_status=("verified" if request.checksum_sha256 else "baselined") if digest else None,
         etag=provider.get("etag"),
         status=AssetStatus.AVAILABLE.value if digest else AssetStatus.VERIFYING.value,
         visibility=_checked_visibility(principal, request.visibility),

@@ -1,0 +1,443 @@
+{
+  "generated_at": "2026-12-12T08:09:43.521491+00:00",
+  "base_url": "http://localhost:8000",
+  "hold_seconds": 20,
+  "traffic_threads_per_tenant": 3,
+  "jobs_per_phase_per_tenant": 3,
+  "results": [
+    {
+      "scenario": "postgres-outage",
+      "fault": "stop postgres / start postgres",
+      "hold_seconds": 20.0,
+      "detection_s": 0.39,
+      "recovery_s": 10.56,
+      "traffic": {
+        "before": {
+          "requests": 608,
+          "failed": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 608
+          }
+        },
+        "during": {
+          "requests": 1678,
+          "failed": 1360,
+          "error_rate": 0.8105,
+          "status_codes": {
+            "200": 318,
+            "503": 1360
+          }
+        },
+        "recovery": {
+          "requests": 902,
+          "failed": 889,
+          "error_rate": 0.9856,
+          "status_codes": {
+            "503": 889,
+            "200": 13
+          }
+        },
+        "after": {
+          "requests": 30198,
+          "failed": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 30198
+          }
+        }
+      },
+      "jobs": {
+        "accepted": 12,
+        "refused_by_phase": {
+          "during": [
+            "503:db_unavailable",
+            "503:db_unavailable",
+            "503:db_unavailable",
+            "503:db_unavailable",
+            "503:db_unavailable",
+            "503:db_unavailable"
+          ]
+        },
+        "final_status": {
+          "completed": 10,
+          "queued": 2
+        },
+        "all_terminal": false,
+        "duplicate_completions": [],
+        "settle_s_after_heal": 317.9
+      },
+      "concurrency": {
+        "load-smoke": {
+          "peak_concurrent": 3,
+          "max_concurrent_jobs": 4,
+          "within_cap": true
+        },
+        "load-catalog": {
+          "peak_concurrent": 3,
+          "max_concurrent_jobs": 4,
+          "within_cap": true
+        }
+      },
+      "queue_backlog": {
+        "peak_celery_queue": 4,
+        "peak_pending_outbox": 2,
+        "drained_s_after_heal": 1.5
+      },
+      "fairness": {
+        "load-smoke": {
+          "completed": 4,
+          "p50_s": 3.969,
+          "max_s": 128.72
+        },
+        "load-catalog": {
+          "completed": 6,
+          "p50_s": 1.451,
+          "max_s": 129.34
+        }
+      }
+    },
+    {
+      "scenario": "postgres-freeze",
+      "fault": "pause postgres / unpause postgres",
+      "hold_seconds": 34.0,
+      "detection_s": 3.24,
+      "recovery_s": 0.24,
+      "traffic": {
+        "before": {
+          "requests": 526,
+          "failed": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 526
+          }
+        },
+        "during": {
+          "requests": 105,
+          "failed": 33,
+          "error_rate": 0.3143,
+          "status_codes": {
+            "200": 72,
+            "503": 31,
+            "0": 2
+          }
+        },
+        "recovery": {
+          "requests": 2,
+          "failed": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 2
+          }
+        },
+        "after": {
+          "requests": 1204,
+          "failed": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 1204
+          }
+        }
+      },
+      "jobs": {
+        "accepted": 12,
+        "refused_by_phase": {
+          "during": [
+            "503:db_unavailable",
+            "503:db_unavailable",
+            "503:db_unavailable",
+            "503:db_unavailable",
+            "503:db_unavailable",
+            "503:db_unavailable"
+          ]
+        },
+        "final_status": {
+          "completed": 12
+        },
+        "all_terminal": true,
+        "duplicate_completions": [],
+        "settle_s_after_heal": 13.0
+      },
+      "concurrency": {
+        "load-smoke": {
+          "peak_concurrent": 2,
+          "max_concurrent_jobs": 4,
+          "within_cap": true
+        },
+        "load-catalog": {
+          "peak_concurrent": 3,
+          "max_concurrent_jobs": 4,
+          "within_cap": true
+        }
+      },
+      "queue_backlog": {
+        "peak_celery_queue": 4,
+        "peak_pending_outbox": 2,
+        "drained_s_after_heal": 4.7
+      },
+      "fairness": {
+        "load-smoke": {
+          "completed": 6,
+          "p50_s": 37.215,
+          "max_s": 38.74
+        },
+        "load-catalog": {
+          "completed": 6,
+          "p50_s": 35.543,
+          "max_s": 47.05
+        }
+      }
+    },
+    {
+      "scenario": "pgbouncer-restart",
+      "fault": "stop pgbouncer / start pgbouncer",
+      "hold_seconds": 20.0,
+      "detection_s": 1.59,
+      "recovery_s": 1.0,
+      "traffic": {
+        "before": {
+          "requests": 539,
+          "failed": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 539
+          }
+        },
+        "during": {
+          "requests": 1864,
+          "failed": 477,
+          "error_rate": 0.2559,
+          "status_codes": {
+            "200": 1387,
+            "503": 477
+          }
+        },
+        "recovery": {
+          "requests": 76,
+          "failed": 74,
+          "error_rate": 0.9737,
+          "status_codes": {
+            "503": 74,
+            "200": 2
+          }
+        },
+        "after": {
+          "requests": 929,
+          "failed": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 929
+          }
+        }
+      },
+      "jobs": {
+        "accepted": 12,
+        "refused_by_phase": {
+          "during": [
+            "503:db_unavailable",
+            "503:db_unavailable",
+            "503:db_unavailable",
+            "503:db_unavailable",
+            "503:db_unavailable",
+            "503:db_unavailable"
+          ]
+        },
+        "final_status": {
+          "completed": 12
+        },
+        "all_terminal": true,
+        "duplicate_completions": [],
+        "settle_s_after_heal": 11.2
+      },
+      "concurrency": {
+        "load-smoke": {
+          "peak_concurrent": 2,
+          "max_concurrent_jobs": 4,
+          "within_cap": true
+        },
+        "load-catalog": {
+          "peak_concurrent": 2,
+          "max_concurrent_jobs": 4,
+          "within_cap": true
+        }
+      },
+      "queue_backlog": {
+        "peak_celery_queue": 4,
+        "peak_pending_outbox": 4,
+        "drained_s_after_heal": 0.5
+      },
+      "fairness": {
+        "load-smoke": {
+          "completed": 6,
+          "p50_s": 4.27,
+          "max_s": 4.53
+        },
+        "load-catalog": {
+          "completed": 6,
+          "p50_s": 1.558,
+          "max_s": 2.97
+        }
+      }
+    },
+    {
+      "scenario": "redis-broker-outage",
+      "fault": "stop redis-broker / start redis-broker",
+      "hold_seconds": 20.0,
+      "detection_s": null,
+      "recovery_s": 0.1,
+      "traffic": {
+        "before": {
+          "requests": 500,
+          "failed": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 500
+          }
+        },
+        "during": {
+          "requests": 1972,
+          "failed": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 1972
+          }
+        },
+        "recovery": {
+          "requests": 11,
+          "failed": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 11
+          }
+        },
+        "after": {
+          "requests": 1497,
+          "failed": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 1497
+          }
+        }
+      },
+      "jobs": {
+        "accepted": 18,
+        "refused_by_phase": {},
+        "final_status": {
+          "completed": 18
+        },
+        "all_terminal": true,
+        "duplicate_completions": [],
+        "settle_s_after_heal": 15.6
+      },
+      "concurrency": {
+        "load-smoke": {
+          "peak_concurrent": 2,
+          "max_concurrent_jobs": 4,
+          "within_cap": true
+        },
+        "load-catalog": {
+          "peak_concurrent": 2,
+          "max_concurrent_jobs": 4,
+          "within_cap": true
+        }
+      },
+      "queue_backlog": {
+        "peak_celery_queue": 9,
+        "peak_pending_outbox": 7,
+        "drained_s_after_heal": 14.8
+      },
+      "fairness": {
+        "load-smoke": {
+          "completed": 9,
+          "p50_s": 24.346,
+          "max_s": 25.89
+        },
+        "load-catalog": {
+          "completed": 9,
+          "p50_s": 5.737,
+          "max_s": 24.33
+        }
+      }
+    },
+    {
+      "scenario": "redis-cache-outage",
+      "fault": "stop redis-cache / start redis-cache",
+      "hold_seconds": 20.0,
+      "detection_s": 0.42,
+      "recovery_s": 0.47,
+      "traffic": {
+        "before": {
+          "requests": 523,
+          "failed": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 523
+          }
+        },
+        "during": {
+          "requests": 1379,
+          "failed": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 1379
+          }
+        },
+        "recovery": {
+          "requests": 33,
+          "failed": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 33
+          }
+        },
+        "after": {
+          "requests": 1027,
+          "failed": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 1027
+          }
+        }
+      },
+      "jobs": {
+        "accepted": 18,
+        "refused_by_phase": {},
+        "final_status": {
+          "completed": 18
+        },
+        "all_terminal": true,
+        "duplicate_completions": [],
+        "settle_s_after_heal": 11.0
+      },
+      "concurrency": {
+        "load-smoke": {
+          "peak_concurrent": 2,
+          "max_concurrent_jobs": 4,
+          "within_cap": true
+        },
+        "load-catalog": {
+          "peak_concurrent": 2,
+          "max_concurrent_jobs": 4,
+          "within_cap": true
+        }
+      },
+      "queue_backlog": {
+        "peak_celery_queue": 6,
+        "peak_pending_outbox": 2,
+        "drained_s_after_heal": 0.9
+      },
+      "fairness": {
+        "load-smoke": {
+          "completed": 9,
+          "p50_s": 4.529,
+          "max_s": 6.32
+        },
+        "load-catalog": {
+          "completed": 9,
+          "p50_s": 2.593,
+          "max_s": 4.48
+        }
+      }
+    }
+  ]
+}

@@ -82,7 +82,11 @@ export interface AssetSearchRequest {
   page_size?: number;
   cursor?: string | null;
   include_total?: boolean;
+  sort?: AssetSort;
 }
+
+/** Result order; a cursor is only valid for the order that produced it. */
+export type AssetSort = "newest" | "oldest" | "largest" | "smallest" | "name_asc" | "name_desc";
 
 const ASSET_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

@@ -66,8 +66,8 @@ flowchart LR
 | `backend-N` (FastAPI, uvicorn) | CPU / request rate (HPA) | Auth, validation, metadata reads/writes, lineage queries, presigned URL issue, SSE streams. Stateless. |
 | `api-gateway` (nginx) | Connections | Load-balancing (`least_conn`), keep-alive pooling, coarse per-IP flood guard, retries **only** on connection failure. |
 | `pipeline-dispatcher` | Outbox depth | Claims outbox rows with `SKIP LOCKED`, publishes Celery tasks and OpenSearch upserts, retries with backoff, dead-letters poison events. |
-| `maintenance` | Singleton (safe to run more) | Reaps stale executions (missed heartbeats), expires upload sessions and aborts their multipart uploads, purges idempotency keys, publishes gauges, applies tenant enforcement. |
-| `worker-media` / `worker-large` | Queue depth | FFmpeg/Pillow processing in isolated process groups. Large sources (> 2 GiB) go to a separate queue so one 10 GB file cannot block small jobs. |
+| `maintenance` | Singleton (safe to run more: every job takes its own advisory lock) | Reaps stale executions (missed heartbeats); **re-dispatches stalled executions** (`queued`/`retrying` with no progress for `STALLED_EXECUTION_SECONDS`, only while their broker queue is empty); expires upload sessions and aborts their multipart uploads; purges idempotency keys and ended auth sessions; re-publishes session revocations to Redis; publishes gauges; applies tenant enforcement. |
+| `worker-media` / `worker-large` | Queue depth | FFmpeg/Pillow processing in isolated process groups. Large sources (> 2 GiB) go to a separate queue so one 10 GB file cannot block small jobs. A task that cannot reach PostgreSQL is **retried, never acknowledged**, so a database outage cannot lose a job. |
 
 ## Backend modules (`backend/app`)
 
@@ -93,8 +93,8 @@ Feature-sliced layout, one dependency direction, enforced by ESLint (`no-restric
 | Layer | Holds | May import |
 |---|---|---|
 | `app/` | shell, navigation, command palette, activity centre, sign-in, theme | everything below |
-| `features/<page>/` | one page and its private logic (assets, uploads, lineage, pipelines, overview, admin, architecture) | `entities/`, `shared/` |
-| `entities/<domain>/` | domain types, typed API clients, reusable domain UI (`AssetPreview`, `AssetPicker`, `ProcessingOptions`), the live pipeline-event stream | other entities, `shared/` |
+| `features/<page>/` | one page and its private logic (overview, assets, uploads, lineage, pipelines, architecture, account, admin); each page is its own lazily loaded chunk | `entities/`, `shared/` |
+| `entities/<domain>/` | domain types, typed API clients, reusable domain UI (`AssetPreview`, `AssetPicker`, `ProcessingOptions`), the live pipeline-event stream, session API and actions | other entities, `shared/` |
 | `shared/` | HTTP client, SSE parser, hash router, formatting, design-system components | nothing domain-specific |
 
 Features never import each other: anything two pages need moves down to `entities/`. Pages render inside an error boundary, so one failing view cannot blank the console. See the [repository layout](../README.md#repository-layout).
@@ -106,11 +106,20 @@ Features never import each other: anything two pages need moves down to `entitie
 2. The client PUTs parts **directly to S3** in parallel (bytes never touch the API), recording each part's ETag via `PUT /uploads/{id}/parts/{n}`. Sessions survive reloads (`pause`/`resume`, missing-part detection).
 3. `POST /uploads/{id}/complete` completes the multipart upload, **verifies the stored size against the declared size**, and in one PostgreSQL transaction creates the asset, the optional pipeline execution and the outbox events. Only then does it return 200: durability before success.
 
+### Sign-in and sessions
+`POST /auth/login` creates an `auth_sessions` row and returns a 15-minute access token (JWT naming the session) plus a refresh token. Browsers get the refresh token only as an `HttpOnly; Secure; SameSite=Strict` cookie. `POST /auth/refresh` rotates it, and replaying an old one revokes the session (theft detection). Revocations (`/logout`, `DELETE /auth/sessions/{id}`, `/logout-all`, password change, user disabled) are written to PostgreSQL and published to Redis; every request re-checks its session. Details: [SECURITY.md](SECURITY.md#authentication-and-authorization).
+
 ### Processing
-Dispatcher → Celery queue (`media` or `media-large`) → worker runs FFmpeg in its own process group, heartbeats, uploads derivatives, registers them (assets + transformation + closure rows) in one transaction, and emits job events that stream to the console over SSE.
+Dispatcher → Celery queue (`media` or `media-large`) → worker runs FFmpeg in its own process group, heartbeats, uploads derivatives, registers them (assets + transformation + closure rows) in one transaction, and emits job events that stream to the console over SSE. Three independent safety nets keep a job from being lost or run twice:
+
+- the outbox re-sends anything committed but not yet published;
+- the reaper re-queues work whose heartbeat stopped, and the stalled sweep re-dispatches work whose message vanished;
+- a per-execution advisory lock makes a duplicate delivery a no-op.
+
+The chaos runs measure all three ([DISASTER_RECOVERY.md](DISASTER_RECOVERY.md)).
 
 ### Lineage
-Writes take a per-tenant advisory lock, reject cycles through the closure table, and insert edges plus closure rows atomically. Reads of ancestors/descendants are single index range scans. See [DATABASE_DESIGN.md](DATABASE_DESIGN.md).
+Writes take a per-tenant advisory lock, reject cycles through the closure table, and insert edges plus closure rows atomically. Reads rely on the **ancestor-descendant duality**: every closure row is one (ancestor, descendant) pair, so "what was this made from" and "what was made from this" are the same table read from opposite ends, each a single index range scan. See [DATABASE_DESIGN.md](DATABASE_DESIGN.md).
 
 ### Noisy neighbour
 Each tenant has a token bucket (rps/burst) and an in-flight cap enforced in Redis. Sustained violations escalate `normal → throttled → suspended`; suspension **terminates the tenant's running work** by signalling only that tenant's FFmpeg process groups (`SIGTERM`, then `SIGKILL` after a grace period) while other tenants' jobs on the same worker continue. See [SCALABILITY.md](SCALABILITY.md#noisy-neighbour-isolation).

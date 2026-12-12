@@ -12,8 +12,10 @@ from app.schemas import (
     TenantAdminOut,
     TenantCreateRequest,
     TenantQuotaUpdate,
+    UserActiveUpdate,
+    UserAdminOut,
 )
-from app.services import tenancy
+from app.services import sessions, tenancy
 
 router = APIRouter(prefix="/admin", tags=["Administration"])
 
@@ -59,3 +61,15 @@ def enforce(tenant_id: str, request: EnforcementRequest, admin: PlatformAdmin, d
     get_cache().delete(f"limits:{tenant_id}")
     return EnforcementResult(tenant_id=tenant_id, enforcement=tenancy.enforcement_out(row),
                              cancelled_executions=cancelled, termination_requests=cancelled)
+
+
+@router.get("/tenants/{tenant_id}/users", response_model=list[UserAdminOut], summary="Users of one workspace")
+def list_users(tenant_id: str, _: PlatformAdmin, db: Database) -> list[UserAdminOut]:
+    return [UserAdminOut.model_validate(user) for user in sessions.list_users(db, tenant_id)]
+
+
+@router.patch("/users/{user_id}", response_model=UserAdminOut,
+              summary="Enable or disable a user; disabling revokes every token at once",
+              responses={403: {"model": ProblemDetail}, 404: {"model": ProblemDetail}})
+def set_user_active(user_id: str, request: UserActiveUpdate, admin: PlatformAdmin, db: Database) -> UserAdminOut:
+    return UserAdminOut.model_validate(sessions.set_user_active(db, admin.user_id, user_id, request.is_active))

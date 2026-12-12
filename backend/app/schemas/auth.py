@@ -1,6 +1,7 @@
 """Authentication and initial setup schemas."""
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -30,9 +31,50 @@ class LoginRequest(BaseModel):
 
 
 class TokenResponse(BaseModel):
-    access_token: str = Field(description="Signed JWT bearer token")
+    access_token: str = Field(description="Signed JWT bearer token (short-lived)")
     token_type: Literal["bearer"] = "bearer"
     expires_in_seconds: int
+    session_id: str | None = Field(default=None, description="The refresh session this token belongs to")
+    refresh_token: str | None = Field(
+        default=None, description="Only for API clients that send `X-Token-Transport: body`; browsers receive it "
+        "as an HttpOnly cookie instead")
+    refresh_expires_in_seconds: int | None = None
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str | None = Field(default=None, max_length=200,
+                                      description="Body transport only; browsers send the HttpOnly cookie")
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(max_length=72)
+    new_password: str = Field(min_length=12, max_length=72)
+
+
+class SessionOut(BaseModel):
+    model_config = {"from_attributes": True}
+
+    id: str
+    created_at: datetime
+    last_used_at: datetime
+    expires_at: datetime
+    user_agent: str | None = None
+    client_ip: str | None = None
+    current: bool = False
+
+
+class UserAdminOut(BaseModel):
+    model_config = {"from_attributes": True}
+
+    id: str
+    email: str
+    role: str
+    is_active: bool
+    tenant_id: str
+
+
+class UserActiveUpdate(BaseModel):
+    is_active: bool
 
 
 class CurrentUserOut(BaseModel):

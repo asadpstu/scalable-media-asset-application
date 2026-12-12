@@ -15,15 +15,15 @@ Base path: `/api/v1`. The OpenAPI document is served at `/openapi.json`; export 
 | 7 | `GET /assets/{id}/ancestors` · `/descendants` · `/lineage` | Traverse lineage in either direction (paged) or as a bounded graph. |
 | 8 | `GET /assets/{id}/download` | Delivery decision: CDN URL, presigned S3 URL, or proxied stream (`/content`, with Range support). |
 
-## Full surface (41 operations)
+## Full surface (54 operations)
 
 | Area | Operations |
 |---|---|
 | Health | `GET /health/live`, `GET /health/ready` (503 only when PostgreSQL is down; reports each dependency with latency) |
-| Auth | `GET /auth/setup/status`, `POST /auth/setup` (first workspace only), `POST /auth/login`, `GET /auth/me` |
-| Platform admin | `GET/POST /admin/tenants`, `GET /admin/tenants/{id}`, `PATCH /admin/tenants/{id}/quota` (If-Match), `POST /admin/tenants/{id}/enforcement` (`throttle` \| `suspend` \| `restore`, with reason) |
+| Auth | `GET /auth/setup/status`, `POST /auth/setup` (first workspace only), `POST /auth/login`, `POST /auth/refresh` (rotates the refresh token; cookie or body), `POST /auth/logout`, `POST /auth/logout-all`, `POST /auth/password`, `GET /auth/sessions`, `DELETE /auth/sessions/{id}` (one of your other sessions; 404 for anyone else's), `GET /auth/me` |
+| Platform admin | `GET/POST /admin/tenants`, `GET /admin/tenants/{id}`, `PATCH /admin/tenants/{id}/quota` (If-Match), `POST /admin/tenants/{id}/enforcement` (`throttle` \| `suspend` \| `restore`, with reason), `GET /admin/tenants/{id}/users`, `PATCH /admin/users/{id}` (enable or disable; disabling revokes the user's sessions; you cannot disable yourself) |
 | Tenant | `GET /tenant/usage` |
-| Assets | `GET /assets` (query filters), `POST /assets`, `POST /assets/search` (metadata / complex filters), `GET /asset-statistics`, `GET/PATCH/DELETE /assets/{id}` (ETag, If-None-Match, If-Match), `GET /assets/{id}/preview`, `/download`, `/content` |
+| Assets | `GET /assets` (query filters, `sort`), `POST /assets`, `POST /assets/search` (metadata / complex filters), `GET /asset-statistics`, `GET/PATCH/DELETE /assets/{id}` (ETag, If-None-Match, If-Match), `GET /assets/{id}/preview`, `/download`, `/content` |
 | Uploads | `POST /uploads`, `GET/DELETE /uploads/{id}`, `POST /uploads/{id}/part-urls`, `PUT /uploads/{id}/parts/{n}`, `POST /uploads/{id}/pause`, `/resume`, `/complete` |
 | Lineage | `POST /transformations`, `GET /transformations/{id}`, `GET /assets/{id}/ancestors`, `/descendants`, `/lineage` |
 | Pipelines | `POST/GET /pipeline-executions`, `GET /pipeline-executions/{id}`, `POST .../cancel` (202, or 200 if it finished at once), `POST .../retry` (202), `GET /pipeline-statistics`, `GET /pipeline-events`, `GET /pipeline-events/stream` (SSE) |
@@ -53,6 +53,7 @@ Base path: `/api/v1`. The OpenAPI document is served at `/openapi.json`; export 
   | 503 | `overloaded` (replica concurrency limit), `dependency_unavailable`: with `Retry-After` |
 - **Idempotency:** `POST /assets` and `POST /transformations` accept an `Idempotency-Key` header. Upload completion is idempotent by state (completing a completed session returns the same asset). A replay returns the original response; the same key with a different body returns 422; a concurrent duplicate returns 409 `idempotency_in_progress`. Keys expire after 24 h.
 - **Pagination:** opaque `cursor` / `next_cursor` (keyset). `include_total=true` is honoured on the first page only.
+- **Sorting:** `GET /assets?sort=` and `POST /assets/search` `{"sort": …}` accept `newest` (default), `oldest`, `largest`, `smallest`, `name_asc`, `name_desc`. Every order is a keyset on `(column, id)`, so pages never skip or repeat while assets are added. A cursor records its sort; replaying it under another sort is `422 invalid_cursor`. Size order is served by the index `ix_assets_tenant_size_id` (migration 0012).
 - **Request IDs:** send `X-Request-ID` or one is generated; it is returned in the response and in logs and traces.
 - **Backpressure:** every 429/503 carries `Retry-After`; the console's client and the k6 scripts honour it.
 

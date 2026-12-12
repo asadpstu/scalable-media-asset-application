@@ -21,3 +21,6 @@ security/reports/*
 
 # Private working notes (never committed)
 docs/private/
+
+# Database dumps (scripts/db-backup.sh)
+backups/

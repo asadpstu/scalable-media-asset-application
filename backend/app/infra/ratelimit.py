@@ -71,9 +71,18 @@ return 1
 
 # One round trip per request: tenant + principal token buckets, then the tenant's
 # in-flight lease set. A request refused for concurrency does not spend a token.
-# KEYS = tenant bucket, principal bucket, tenant lease set (same hash tag: cluster-safe)
-# ARGV = now, tenant rate, tenant burst, principal rate, principal burst, lease id, in-flight limit, lease expiry
+# It also refuses revoked tokens first (no tokens spent): KEYS[4] marks a revoked session,
+# KEYS[5] holds the user's current token version after a bulk revocation.
+# KEYS = tenant bucket, principal bucket, tenant lease set, revoked-session key, user-version key
+#        (all share the tenant hash tag: cluster-safe)
+# ARGV = now, tenant rate, tenant burst, principal rate, principal burst, lease id, in-flight limit, lease expiry,
+#        token version (-1 = no revocation check)
 ADMIT_LUA = """
+if tonumber(ARGV[9]) >= 0 then
+  if redis.call('EXISTS', KEYS[4]) == 1 then return {0, '0', 'revoked'} end
+  local current = redis.call('GET', KEYS[5])
+  if current and tonumber(current) ~= tonumber(ARGV[9]) then return {0, '0', 'revoked'} end
+end
 local now = tonumber(ARGV[1])
 local state, tokens, retry_after = {}, {}, 0
 for i = 1, 2 do
@@ -111,6 +120,11 @@ INFLIGHT_RENEW_SECONDS = 30
 def _keys(tenant_id: str, principal_id: str = "") -> tuple[str, str, str]:
     tag = "{" + tenant_id + "}"
     return f"tb:t:{tag}", f"tb:p:{tag}:{principal_id}", f"inflight:{tag}"
+
+
+def _admit_keys(tenant_id: str, principal_id: str, session_id: str) -> list[str]:
+    tag = "{" + tenant_id + "}"
+    return [*_keys(tenant_id, principal_id), f"rv:s:{tag}:{session_id}", f"rv:u:{tag}:{principal_id}"]
 
 
 @dataclass(frozen=True)
@@ -240,15 +254,15 @@ class RateLimiter:
         return self._async[1], self._async[2]
 
     async def admit_async(self, tenant_id: str, principal_id: str, rate: int, burst: int, lease: str,
-                          inflight_limit: int) -> Decision:
+                          inflight_limit: int, session_id: str = "", token_version: int = -1) -> Decision:
         """`admit` on the event loop: the per-request hot path needs no worker-thread hop."""
         now = time.time()
         try:
             _, script = self._async_redis()
             allowed, retry_after, reason = await script(
-                keys=list(_keys(tenant_id, principal_id)),
+                keys=_admit_keys(tenant_id, principal_id, session_id),
                 args=[now, rate, burst, max(1, rate // 2), max(1, burst // 2), lease, inflight_limit,
-                      now + INFLIGHT_LEASE_SECONDS],
+                      now + INFLIGHT_LEASE_SECONDS, token_version],
             )
             if int(allowed):
                 self._track(tenant_id, lease)
@@ -279,14 +293,15 @@ class RateLimiter:
         self._local_leases.add(lease)
         return Decision(True, degraded=True)
 
-    def admit(self, tenant_id: str, principal_id: str, rate: int, burst: int, lease: str, inflight_limit: int) -> Decision:
+    def admit(self, tenant_id: str, principal_id: str, rate: int, burst: int, lease: str, inflight_limit: int,
+              session_id: str = "", token_version: int = -1) -> Decision:
         """Rate check and in-flight lease in one Redis round trip (the per-request hot path)."""
         now = time.time()
         try:
             allowed, retry_after, reason = self._admit(
-                keys=list(_keys(tenant_id, principal_id)),
+                keys=_admit_keys(tenant_id, principal_id, session_id),
                 args=[now, rate, burst, max(1, rate // 2), max(1, burst // 2), lease, inflight_limit,
-                      now + INFLIGHT_LEASE_SECONDS],
+                      now + INFLIGHT_LEASE_SECONDS, token_version],
             )
             if int(allowed):
                 self._track(tenant_id, lease)

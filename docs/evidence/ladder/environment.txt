@@ -1,0 +1,6 @@
+recorded: 2026-12-12T12:13Z
+host: Apple M4, 10 cores, 16 GiB
+docker: 28.0.4, 10 vCPU, 12529553408 bytes for the VM
+API: 3 replicas x API_PROCESSES_PER_REPLICA=3 uvicorn processes, behind nginx gateway; PgBouncer; PostgreSQL 16; OpenSearch; Redis
+load generator: k6 0.57.0 in a container on the same compose network and the same VM (shares the CPUs with the stack)
+other containers running on the VM: 49

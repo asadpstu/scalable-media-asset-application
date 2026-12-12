@@ -330,6 +330,7 @@ def _persist_completion(principal: Principal, upload_id: str, provider: dict[str
         if digest is not None:
             asset.checksum_sha256 = digest
             asset.checksum_verified_at = utc_now()
+            asset.integrity_status = "verified" if upload.expected_checksum_sha256 else "baselined"
             asset.status = AssetStatus.AVAILABLE.value
         else:
             asset.status = AssetStatus.VERIFYING.value  # not downloadable until a worker has hashed it

@@ -4,9 +4,9 @@
  */
 import { useCallback, useEffect, useState } from "react";
 
-export type Page = "overview" | "assets" | "upload" | "lineage" | "pipelines" | "architecture" | "administration";
+export type Page = "overview" | "assets" | "upload" | "lineage" | "pipelines" | "architecture" | "administration" | "account";
 
-export const PAGES: readonly Page[] = ["overview", "assets", "upload", "lineage", "pipelines", "architecture", "administration"];
+export const PAGES: readonly Page[] = ["overview", "assets", "upload", "lineage", "pipelines", "architecture", "administration", "account"];
 
 export interface Route {
   page: Page;

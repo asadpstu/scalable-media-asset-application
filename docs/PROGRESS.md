@@ -56,7 +56,7 @@ Branch: `feature/production-hardening` (not committed; the owner commits).
 
 ### 2026-12-11: Phase 11 (console redesign, security scan, load testing)
 - The console was rebuilt on one design system:
-  - One font (Inter, self-hosted), light and dark themes, and Okabe–Ito status colours that always come with an icon and a label.
+  - One font (Verdana, a system font), light and dark themes, and Okabe–Ito status colours that always come with an icon and a label.
   - Generic inputs and buttons; info tooltips instead of descriptive text; progress and completion notifications; a command palette.
   - Strict layers (`app → features → entities → shared`), enforced by ESLint.
   - See [FRONTEND.md](FRONTEND.md).

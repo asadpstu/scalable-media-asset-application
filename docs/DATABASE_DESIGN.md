@@ -73,6 +73,8 @@ ON CONFLICT (ancestor_id, descendant_id) DO UPDATE SET min_depth = LEAST(lineage
 
 ## Lineage queries (both directions)
 
+Both directions rest on the **ancestor-descendant duality**: each `lineage_closure` row records one (ancestor, descendant) pair, so the descendants of X and the ancestors of X are the same rows read by opposite columns. Two indexes, one leading with `ancestor_id` and one with `descendant_id`, make each direction a single range scan.
+
 **Descendants of an asset**, one page, nearest first:
 
 ```sql

@@ -5,7 +5,8 @@ const THEMES = ["light", "dark", "system"] as const;
 
 /** Theme preference with live OS-theme following when set to "system". */
 export function useTheme() {
-  const [preference, setPreference] = useState<ThemePreference>(() => readPreference("theme", "system", THEMES));
+  // the design is light-first; "system" stays available as a stored preference
+  const [preference, setPreference] = useState<ThemePreference>(() => readPreference("theme", "light", THEMES));
 
   useEffect(() => {
     applyTheme(preference);

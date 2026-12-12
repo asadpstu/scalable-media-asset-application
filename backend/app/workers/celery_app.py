@@ -36,6 +36,9 @@ celery_app.conf.update(
     task_soft_time_limit=settings.task_soft_time_limit_seconds,
     task_time_limit=settings.task_soft_time_limit_seconds + 300,
     worker_max_tasks_per_child=200,
+    # A child whose resident memory exceeds this after a task is replaced by a fresh one,
+    # so a leak or one oversized task cannot grow until the kernel OOM-kills it mid-job.
+    worker_max_memory_per_child=settings.worker_max_memory_per_child_mb * 1024,  # KiB
     worker_send_task_events=True,
     task_send_sent_event=True,
 )

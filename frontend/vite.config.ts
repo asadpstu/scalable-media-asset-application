@@ -11,6 +11,8 @@ export default defineConfig({
   build: {
     // maps are generated for error tooling but never shipped or referenced from the bundle
     sourcemap: "hidden",
+    // never inline fonts as data: URLs: the CSP allows fonts from the app's own origin only
+    assetsInlineLimit: (file: string) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),
     rollupOptions: {
       // long-lived vendor chunks: app deploys don't invalidate the cached React/icon bundles
       output: {
@@ -20,8 +22,10 @@ export default defineConfig({
     },
   },
   test: {
+    // pure logic runs in Node; component tests opt in with a `@vitest-environment jsdom` docblock
     environment: "node",
     globals: true,
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.{ts,tsx}"],
+    setupFiles: ["src/test/setup.ts"],
   },
 });

@@ -190,3 +190,69 @@ def test_reaper_requeues_stale_running_executions(admin) -> None:
         assert db.get(PipelineExecution, stale).status == JobStatus.RETRYING.value
         assert db.get(PipelineExecution, fresh).status == JobStatus.RUNNING.value
         assert db.scalar(select(func.count()).select_from(OutboxEvent).where(OutboxEvent.aggregate_id == stale)) == 1
+
+
+def test_database_outage_at_delivery_reschedules_instead_of_consuming_the_message(admin, monkeypatch) -> None:
+    """Chaos finding: a message consumed while PostgreSQL was down left the execution queued forever."""
+    from celery.exceptions import Retry
+    from sqlalchemy.exc import OperationalError
+
+    from app.workers import tasks
+
+    execution_id = _execution(admin.tenant_id, status="queued")
+
+    def database_down(*_args, **_kwargs):
+        raise OperationalError("SELECT 1", {}, Exception("connection refused"))
+
+    monkeypatch.setattr(tasks, "SessionLocal", database_down)
+    with pytest.raises(Retry):
+        tasks.process_media_pipeline(execution_id)
+
+    assert not tasks.database_unavailable(ZeroDivisionError())  # a job's own bug is not an outage
+    with SessionLocal() as db:
+        assert db.get(PipelineExecution, execution_id).status == JobStatus.QUEUED.value
+
+
+def test_stalled_queued_execution_is_redispatched_once_per_window(admin, monkeypatch) -> None:
+    from app.workers import maintenance
+
+    monkeypatch.setattr(maintenance, "queue_depths", lambda _url: {"media": 0, "media-large": 0})
+    old = utc_now() - timedelta(minutes=30)
+    lost = _execution(admin.tenant_id, status="queued", created_at=old)
+    waiting_retry = _execution(admin.tenant_id, status="retrying", created_at=old)
+    young = _execution(admin.tenant_id, status="queued")
+    finished = _execution(admin.tenant_id, status="completed", created_at=old)
+    with SessionLocal() as db:  # a retry scheduled a minute ago is progress: leave it to the broker
+        from app.models import JobEvent
+
+        db.add(JobEvent(tenant_id=admin.tenant_id, execution_id=waiting_retry, event_type="pipeline.retrying",
+                        payload={}, occurred_at=utc_now() - timedelta(minutes=1)))
+        db.commit()
+
+    assert maintenance.redispatch_stalled_executions() == 1
+    with SessionLocal() as db:
+        events = db.scalars(select(OutboxEvent.aggregate_id).where(
+            OutboxEvent.aggregate_type == "pipeline_execution",
+            OutboxEvent.aggregate_id.in_([lost, waiting_retry, young, finished]))).all()
+        assert events == [lost]
+    # the pending outbox event, then the redispatched marker, prevent a second delivery
+    assert maintenance.redispatch_stalled_executions() == 0
+    with SessionLocal() as db:
+        db.execute(OutboxEvent.__table__.update().where(OutboxEvent.aggregate_id == lost)
+                   .values(status=OutboxStatus.PUBLISHED.value))
+        db.commit()
+    assert maintenance.redispatch_stalled_executions() == 0
+
+
+def test_stalled_sweep_waits_while_the_queue_has_a_backlog(admin, monkeypatch) -> None:
+    from app.workers import maintenance
+
+    _execution(admin.tenant_id, status="queued", created_at=utc_now() - timedelta(minutes=30))
+    monkeypatch.setattr(maintenance, "queue_depths", lambda _url: {"media": 40, "media-large": 0})
+    assert maintenance.redispatch_stalled_executions() == 0
+
+    def broker_down(_url):
+        raise ConnectionError("broker down")
+
+    monkeypatch.setattr(maintenance, "queue_depths", broker_down)
+    assert maintenance.redispatch_stalled_executions() == 0
